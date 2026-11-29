@@ -1,197 +1,234 @@
 <template>
   <svg
-    v-if="journeyPaths.length"
+    v-if="geometry"
     class="landing-journey"
-    :viewBox="`0 0 ${size.width} ${size.height}`"
+    :viewBox="`0 0 ${geometry.width} ${geometry.height}`"
     preserveAspectRatio="none"
     aria-hidden="true"
   >
-    <path
-      v-for="segment in journeyPaths"
-      :key="`track-${segment.name}`"
-      class="landing-journey-track"
-      :d="segment.path"
+    <g class="landing-journey-track">
+      <path v-if="geometry.track" :d="geometry.track" />
+      <path
+        v-for="segment in geometry.dashed"
+        :key="segment.index"
+        class="landing-journey-dashed"
+        :d="segment.path"
+      />
+    </g>
+    <template v-for="(segment, i) in geometry.segments" :key="i">
+      <mask
+        v-if="segment.dashed"
+        :id="`${maskId}-${i}`"
+        class="landing-journey-mask"
+        maskUnits="userSpaceOnUse"
+        x="0"
+        y="0"
+        :width="geometry.width"
+        :height="geometry.height"
+      >
+        <path
+          class="landing-journey-progress"
+          :d="segment.path"
+          pathLength="1"
+          stroke-dasharray="1"
+          :style="{ strokeDashoffset: 1 - segmentProgress(segment) }"
+        />
+      </mask>
+      <path
+        v-if="segment.dashed"
+        class="landing-journey-dashed"
+        :d="segment.path"
+        :mask="`url(#${maskId}-${i})`"
+      />
+      <path
+        v-else
+        class="landing-journey-progress"
+        :d="segment.path"
+        pathLength="1"
+        stroke-dasharray="1"
+        :style="{ strokeDashoffset: 1 - segmentProgress(segment) }"
+      />
+    </template>
+    <circle
+      v-for="(point, i) in geometry.markers"
+      :key="i"
+      :cx="point.x"
+      :cy="point.y"
     />
-    <path
-      v-for="segment in journeyPaths"
-      :key="segment.name"
-      class="landing-journey-progress"
-      :d="segment.path"
-      pathLength="1"
-      stroke-dasharray="1"
-      :style="{ strokeDashoffset: 1 - segmentProgress(segment) }"
-    />
-    <circle :cx="start.x" :cy="start.y" :r="markerRadius" />
-    <circle :cx="end.x" :cy="end.y" :r="markerRadius" />
   </svg>
 </template>
 
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 
 const props = defineProps({
-  container: { default: null },
-  anchors: { type: Object, required: true }
+  container: { type: HTMLElement, default: null },
+  stops: { type: Array, required: true }
 })
 
-const journeyPaths = ref([])
-const progress = ref(1)
-const size = ref({ width: 0, height: 0 })
-const start = ref({ x: 0, y: 0 })
-const end = ref({ x: 0, y: 0 })
-const markerRadius = 5
+const defaults = { style: 'rounded', curvature: 28, offset: 48, dashed: false }
+const maskId = `journey-${useId()}`
+const geometry = shallowRef(null)
+const progress = ref(0)
+let observed = new Set()
 let resizeObserver
 let motion
 let geometryFrame = 0
 let scrollFrame = 0
 
-function element(value) {
-  return value?.$el || value
-}
+function connector(from, to, corridor, options) {
+  const { style, curvature, offset } = options
+  const { top, bottom, width, inset, boxes } = corridor
+  const gap = bottom - top
+  const dx = to.x - from.x
+  const start = `M ${from.x} ${from.y}`
+  const direct = `${start} L ${to.x} ${to.y}`
 
-function point(target, side, containerRect) {
-  const rect = element(target).getBoundingClientRect()
-  const x = rect.left - containerRect.left
-  const y = rect.top - containerRect.top
-  if (side === 'top') return { x: x + rect.width / 2, y }
-  if (side === 'bottom') return { x: x + rect.width / 2, y: y + rect.height }
-  if (side === 'left') return { x, y: y + rect.height / 2 }
-  return { x: x + rect.width, y: y + rect.height / 2 }
-}
-
-function connector(from, to, direction = 'vertical') {
-  const radius = 12
-  if (Math.abs(to.x - from.x) < 1) return `M ${from.x} ${from.y} V ${to.y}`
-  if (Math.abs(to.y - from.y) < 1) return `M ${from.x} ${from.y} H ${to.x}`
-  const horizontalSign = Math.sign(to.x - from.x) || 1
-  const verticalSign = Math.sign(to.y - from.y) || 1
-
-  if (direction === 'horizontal') {
-    const middleX = (from.x + to.x) / 2
-    return `M ${from.x} ${from.y} H ${middleX - radius * horizontalSign} Q ${middleX} ${from.y} ${middleX} ${from.y + radius * verticalSign} V ${to.y - radius * verticalSign} Q ${middleX} ${to.y} ${middleX + radius * horizontalSign} ${to.y} H ${to.x}`
+  if (style === 'offset' && gap >= 8) {
+    const shift = Math.max(-gap, Math.min(gap, offset))
+    const x = Math.max(inset, Math.min(width - inset, (from.x + to.x) / 2 + shift))
+    return `${start} V ${top + gap / 4} H ${x} V ${bottom - gap / 4} H ${to.x} V ${to.y}`
   }
 
-  const middleY = (from.y + to.y) / 2
-  return `M ${from.x} ${from.y} V ${middleY - radius * verticalSign} Q ${from.x} ${middleY} ${from.x + radius * horizontalSign} ${middleY} H ${to.x - radius * horizontalSign} Q ${to.x} ${middleY} ${to.x} ${middleY + radius * verticalSign} V ${to.y}`
+  if (Math.abs(dx) < 1) return direct
+
+  if (style === 'straight') {
+    const blocked = boxes.some(box => {
+      const entry = Math.max(from.y, box.top)
+      const exit = Math.min(to.y, box.bottom)
+      if (entry >= exit) return false
+      const x1 = from.x + dx * (entry - from.y) / (to.y - from.y)
+      const x2 = from.x + dx * (exit - from.y) / (to.y - from.y)
+      return Math.min(x1, x2) < box.right + inset && Math.max(x1, x2) > box.left - inset
+    })
+    if (!blocked) return direct
+  }
+
+  if (style === 'angular' && gap >= 8) {
+    return `${start} V ${top + gap / 4} L ${to.x} ${bottom - gap / 4} V ${to.y}`
+  }
+
+  if (style === 'curve' && gap >= 8 && curvature > 0) {
+    const handle = Math.min(curvature, gap / 2, Math.abs(dx))
+    return `${start} V ${top} C ${from.x} ${top + handle} ${to.x} ${bottom - handle} ${to.x} ${bottom} V ${to.y}`
+  }
+
+  const bendY = (top + bottom) / 2
+  const radius = style === 'step' ? 0 : Math.min(Math.max(0, curvature), Math.abs(dx) / 2, gap / 2)
+  if (radius === 0) return `${start} V ${bendY} H ${to.x} V ${to.y}`
+  const turn = Math.sign(dx) * radius
+  return `${start} V ${bendY - radius} Q ${from.x} ${bendY} ${from.x + turn} ${bendY} H ${to.x - turn} Q ${to.x} ${bendY} ${to.x} ${bendY + radius} V ${to.y}`
 }
 
-function featureJourney(features, nextHeading, containerRect) {
-  const tops = features.map(feature => point(feature, 'top', containerRect))
-  const bottoms = features.map(feature => point(feature, 'bottom', containerRect))
-  const topY = Math.min(...tops.map(anchor => anchor.y)) - 28
-  const bottomY = Math.max(...bottoms.map(anchor => anchor.y)) + 58
-  const upperLeft = { x: tops[0].x, y: topY }
-  const upperMiddle = { x: tops[1].x, y: topY }
-  const upperRight = { x: tops[2].x, y: topY }
-  const lowerLeft = { x: bottoms[0].x, y: bottomY }
-  const lowerMiddle = { x: bottoms[1].x, y: bottomY }
-  const lowerRight = { x: bottoms[2].x, y: bottomY }
-
-  return [
-    { name: 'features-top-rail', path: connector(upperLeft, upperRight, 'horizontal'), start: 0.16, end: 0.25 },
-    { name: 'features-top-left', path: connector(upperLeft, tops[0], 'vertical'), start: 0.25, end: 0.32 },
-    { name: 'features-top-middle', path: connector(upperMiddle, tops[1], 'vertical'), start: 0.3, end: 0.37 },
-    { name: 'features-top-right', path: connector(upperRight, tops[2], 'vertical'), start: 0.35, end: 0.42 },
-    { name: 'features-bottom-left', path: connector(bottoms[0], lowerLeft, 'vertical'), start: 0.43, end: 0.5 },
-    { name: 'features-bottom-middle', path: connector(bottoms[1], lowerMiddle, 'vertical'), start: 0.47, end: 0.54 },
-    { name: 'features-bottom-right', path: connector(bottoms[2], lowerRight, 'vertical'), start: 0.51, end: 0.58 },
-    { name: 'features-bottom-collector', path: connector(lowerLeft, lowerRight, 'horizontal'), start: 0.56, end: 0.66 },
-    { name: 'features-continuation', path: connector(lowerMiddle, point(nextHeading, 'top', containerRect), 'vertical'), start: 0.64, end: 0.74 },
-    upperMiddle
-  ]
-}
-
-function segmentProgress(segment) {
-  return Math.max(0, Math.min(1, (progress.value - segment.start) / (segment.end - segment.start)))
-}
-
-function stackedJourney(anchors, containerRect) {
-  const segments = [
-    ['hero-to-features', anchors.hero, anchors.featuresHeading, 'top'],
-    ['features-heading', anchors.featuresHeading, anchors.features[0], 'top'],
-    ['features-one-two', anchors.features[0], anchors.features[1], 'top'],
-    ['features-two-three', anchors.features[1], anchors.features[2], 'top'],
-    ['features-to-benefits', anchors.features[2], anchors.benefitsHeading, 'top'],
-    ['benefits-heading', anchors.benefitsHeading, anchors.benefits[0], 'top'],
-    ['benefits-one-two', anchors.benefits[0], anchors.benefits[1], 'top'],
-    ['benefits-two-three', anchors.benefits[1], anchors.benefits[2], 'top'],
-    ['benefits-to-audience', anchors.benefits[2], anchors.audienceHeading, 'top'],
-    ['audience-heading', anchors.audienceHeading, anchors.audience[0], 'top'],
-    ['audience-one-two', anchors.audience[0], anchors.audience[1], 'top'],
-    ['audience-to-closing', anchors.audience[1], anchors.closing, 'top'],
-    ['closing-end', anchors.closing, anchors.end, 'bottom']
-  ]
-
-  return segments.map(([name, fromTarget, toTarget, toSide], index) => {
-    const from = point(fromTarget, 'bottom', containerRect)
-    if (name === 'hero-to-features') from.y += markerRadius
-    const to = point(toTarget, toSide, containerRect)
-    return {
-      name,
-      path: connector(from, to),
-      start: index / segments.length,
-      end: (index + 1) / segments.length
-    }
-  })
-}
-
-async function calculateGeometry() {
+function calculateGeometry() {
   geometryFrame = 0
-  await nextTick()
-  const container = element(props.container)
-  const anchors = props.anchors
-  const required = [
-    container, anchors.hero, anchors.featuresHeading, ...anchors.features,
-    anchors.benefitsHeading, ...anchors.benefits, anchors.audienceHeading,
-    ...anchors.audience, anchors.closing, anchors.end
-  ]
-  if (required.some(target => !element(target))) {
-    journeyPaths.value = []
+  const container = props.container
+  const groups = props.stops.flatMap(stop => {
+    const { target, ...options } = stop && Object.hasOwn(stop, 'target') ? stop : { target: stop }
+    const elements = [target].flat().map(value => value?.$el ?? value).filter(Boolean)
+    return elements.length ? [{ elements, options: { ...defaults, ...options } }] : []
+  })
+  const targets = new Set(container ? [container, ...groups.flatMap(group => group.elements)] : [])
+  for (const target of observed) {
+    if (!targets.has(target)) resizeObserver.unobserve(target)
+  }
+  for (const target of targets) {
+    if (!observed.has(target)) resizeObserver.observe(target)
+  }
+  observed = targets
+
+  if (!container) {
+    geometry.value = null
     return
   }
 
-  const containerRect = container.getBoundingClientRect()
-  size.value = { width: container.clientWidth, height: container.scrollHeight }
-  if (window.innerWidth <= 640) {
-    const stackedPaths = stackedJourney(anchors, containerRect)
-    start.value = point(anchors.hero, 'bottom', containerRect)
-    start.value.y += markerRadius
-    end.value = point(anchors.end, 'bottom', containerRect)
-    journeyPaths.value = stackedPaths
-    updateProgress()
+  const bounds = container.getBoundingClientRect()
+  const css = getComputedStyle(container)
+  const markerRadius = parseFloat(css.getPropertyValue('--journey-marker-radius'))
+  const inset = parseFloat(css.getPropertyValue('--journey-stroke-width')) / 2
+  const rows = groups.flatMap(({ elements, options }) => {
+    const boxes = elements.map(element => {
+      const rect = element.getBoundingClientRect()
+      const transform = getComputedStyle(element).transform
+      // Reveal and hover translations do not change the layout corridors.
+      const shift = transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m42
+      const left = rect.left - bounds.left
+      const top = rect.top - bounds.top - shift
+      return { left, right: left + rect.width, top, bottom: top + rect.height }
+    }).filter(box => box.right > box.left && box.bottom > box.top)
+      .sort((a, b) => a.top - b.top || a.left - b.left)
+
+    const groupRows = []
+    for (const box of boxes) {
+      const row = groupRows.at(-1)
+      if (row?.every(item =>
+        box.top < item.bottom && (box.left >= item.right || box.right <= item.left)
+      )) {
+        row.push(box)
+      } else {
+        groupRows.push([box])
+      }
+    }
+    return groupRows.map(boxes => ({ boxes, options }))
+  })
+
+  const segments = []
+  for (let i = 1; i < rows.length; i++) {
+    const previous = rows[i - 1].boxes
+    const { boxes: next, options } = rows[i]
+
+    const sources = previous.map(box => ({
+      x: (box.left + box.right) / 2,
+      y: box.bottom + (i === 1 && previous.length === 1 ? markerRadius : 0)
+    }))
+    const destinations = next.map(box => ({ x: (box.left + box.right) / 2, y: box.top }))
+    const top = Math.max(...sources.map(point => point.y))
+    const bottom = Math.min(...destinations.map(point => point.y))
+    if (top >= bottom) continue
+
+    function addSegment(from, to, top, bottom) {
+      const corridor = { top, bottom, width: bounds.width, inset, boxes: [...previous, ...next] }
+      const path = connector(from, to, corridor, options)
+      segments.push({ from, to, path, dashed: options.dashed, index: segments.length })
+    }
+
+    if (sources.length > 1 && destinations.length > 1) {
+      // A junction links consecutive rows of cards without crossing separate branches.
+      const xs = [...sources, ...destinations].map(point => point.x)
+      const junction = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (top + bottom) / 2 }
+      for (const source of sources) addSegment(source, junction, top, junction.y)
+      for (const destination of destinations) addSegment(junction, destination, junction.y, bottom)
+    } else {
+      for (const source of sources) {
+        for (const destination of destinations) addSegment(source, destination, top, bottom)
+      }
+    }
+  }
+
+  if (!segments.length) {
+    geometry.value = null
     return
   }
 
-  const featurePaths = featureJourney(anchors.features, anchors.benefitsHeading, containerRect)
-  const upperMiddle = featurePaths.pop()
-  const fixedSegments = [
-    { name: 'hero-to-features', from: anchors.hero, fromSide: 'bottom', to: anchors.featuresHeading, toSide: 'top', direction: 'vertical', start: 0, end: 0.12 },
-    { name: 'features-heading', from: anchors.featuresHeading, fromSide: 'bottom', to: upperMiddle, toSide: null, direction: 'vertical', start: 0.1, end: 0.18 }
-  ].map(segment => {
-    const from = point(segment.from, segment.fromSide, containerRect)
-    if (segment.name === 'hero-to-features') from.y += markerRadius
-    const to = segment.toSide ? point(segment.to, segment.toSide, containerRect) : segment.to
-    return { ...segment, path: connector(from, to, segment.direction), from, to }
-  })
+  const first = segments[0].from
+  const last = segments.at(-1).to
+  geometry.value = {
+    width: bounds.width,
+    height: bounds.height,
+    segments,
+    track: segments.filter(segment => !segment.dashed).map(segment => segment.path).join(' '),
+    dashed: segments.filter(segment => segment.dashed),
+    markers: [first, last],
+    start: Math.min(...segments.map(segment => segment.from.y)),
+    end: Math.max(...segments.map(segment => segment.to.y))
+  }
+  scheduleProgress()
+}
 
-  const laterSegments = [
-    { name: 'benefits-entry', from: anchors.benefitsHeading, fromSide: 'bottom', to: anchors.benefits[0], toSide: 'top', direction: 'vertical', start: 0.74, end: 0.78 },
-    { name: 'benefits-one-two', from: anchors.benefits[0], fromSide: 'right', to: anchors.benefits[1], toSide: 'left', direction: 'horizontal', start: 0.78, end: 0.82 },
-    { name: 'benefits-two-three', from: anchors.benefits[1], fromSide: 'right', to: anchors.benefits[2], toSide: 'left', direction: 'horizontal', start: 0.82, end: 0.86 },
-    { name: 'benefits-to-audience', from: anchors.benefits[2], fromSide: 'bottom', to: anchors.audienceHeading, toSide: 'top', direction: 'vertical', start: 0.86, end: 0.9 },
-    { name: 'audience-entry', from: anchors.audienceHeading, fromSide: 'bottom', to: anchors.audience[0], toSide: 'top', direction: 'vertical', start: 0.9, end: 0.93 },
-    { name: 'audience-connection', from: anchors.audience[0], fromSide: 'right', to: anchors.audience[1], toSide: 'left', direction: 'horizontal', start: 0.93, end: 0.96 },
-    { name: 'closing-entry', from: anchors.audience[1], fromSide: 'bottom', to: anchors.closing, toSide: 'top', direction: 'vertical', start: 0.96, end: 0.985 },
-    { name: 'closing-end', from: anchors.closing, fromSide: 'bottom', to: anchors.end, toSide: 'bottom', direction: 'vertical', start: 0.985, end: 1 }
-  ].map(segment => {
-    const from = point(segment.from, segment.fromSide, containerRect)
-    const to = point(segment.to, segment.toSide, containerRect)
-    return { ...segment, path: connector(from, to, segment.direction), from, to }
-  })
-  start.value = fixedSegments[0].from
-  end.value = laterSegments.at(-1).to
-  journeyPaths.value = [...fixedSegments, ...featurePaths, ...laterSegments]
-  updateProgress()
+function segmentProgress({ from, to }) {
+  const { start, end } = geometry.value
+  const y = start + progress.value * (end - start)
+  return Math.max(0, Math.min(1, (y - from.y) / (to.y - from.y)))
 }
 
 function scheduleGeometry() {
@@ -204,24 +241,24 @@ function updateProgress() {
     progress.value = 1
     return
   }
-  const rect = element(props.container).getBoundingClientRect()
-  const linearProgress = Math.max(0, Math.min(1, (window.innerHeight * 1.0 - rect.top) / (rect.height - window.innerHeight * 0.55)))
-  progress.value = linearProgress ** 1.35
+  const rect = props.container.getBoundingClientRect()
+  const distance = Math.max(1, rect.height - window.innerHeight * 0.55)
+  const linear = Math.max(0, Math.min(1, (window.innerHeight - rect.top) / distance))
+  progress.value = linear ** 1.35
 }
 
 function scheduleProgress() {
   if (!scrollFrame) scrollFrame = requestAnimationFrame(updateProgress)
 }
 
-watch(() => props.anchors, scheduleGeometry)
+watch(() => [props.container, props.stops], scheduleGeometry, { flush: 'post' })
 
 onMounted(() => {
   motion = window.matchMedia('(prefers-reduced-motion: reduce)')
   resizeObserver = new ResizeObserver(scheduleGeometry)
-  if (props.container) resizeObserver.observe(element(props.container))
   window.addEventListener('resize', scheduleGeometry)
   window.addEventListener('scroll', scheduleProgress, { passive: true })
-  motion.addEventListener('change', updateProgress)
+  motion.addEventListener('change', scheduleProgress)
   scheduleGeometry()
 })
 
@@ -231,6 +268,6 @@ onBeforeUnmount(() => {
   resizeObserver.disconnect()
   window.removeEventListener('resize', scheduleGeometry)
   window.removeEventListener('scroll', scheduleProgress)
-  motion.removeEventListener('change', updateProgress)
+  motion.removeEventListener('change', scheduleProgress)
 })
 </script>

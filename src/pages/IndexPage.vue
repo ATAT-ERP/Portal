@@ -34,7 +34,7 @@
           <p>Las herramientas para empezar a organizar tu gestión.</p>
         </div>
         <div class="index-features">
-          <article v-for="(feature, i) in features" :key="feature.title" :ref="element => featureAnchors[i] = element" data-reveal :style="{ '--delay': `${i * 80}ms` }">
+          <article v-for="(feature, i) in features" :key="feature.title" ref="featureAnchors" data-reveal :style="{ '--delay': `${i * 80}ms` }">
             <component :is="feature.icon" :size="26" aria-hidden="true" />
             <h3>{{ feature.title }}</h3>
             <p>{{ feature.description }}</p>
@@ -49,7 +49,7 @@
           <p>Información organizada para trabajar con más claridad.</p>
         </div>
         <div class="index-benefits">
-          <Card v-for="(benefit, i) in benefits" :key="benefit.title" :ref="element => benefitAnchors[i] = element" data-reveal :style="{ '--delay': `${i * 80}ms` }">
+          <Card v-for="(benefit, i) in benefits" :key="benefit.title" ref="benefitAnchors" data-reveal :style="{ '--delay': `${i * 80}ms` }">
             <template #content>
               <component :is="benefit.icon" :size="24" aria-hidden="true" />
               <h3>{{ benefit.title }}</h3>
@@ -82,7 +82,7 @@
         </div>
         <div ref="endAnchor" class="index-endpoint" aria-hidden="true"></div>
       </section>
-      <LandingJourney :container="journeyContainer" :anchors="journeyAnchors" />
+      <LandingJourney :container="journeyContainer" :stops="journeyStops" />
     </main>
     <footer class="index-footer"><span class="index-brand">A.T.A.T<span>.</span></span><p>Un lugar para tu gestión.</p></footer>
   </div>
@@ -121,17 +121,19 @@ const audienceOne = ref(null)
 const audienceTwo = ref(null)
 const closingAnchor = ref(null)
 const endAnchor = ref(null)
-const journeyAnchors = computed(() => ({
-  hero: heroAnchor.value,
-  featuresHeading: featuresHeading.value,
-  features: featureAnchors.value,
-  benefitsHeading: benefitsHeading.value,
-  benefits: benefitAnchors.value,
-  audienceHeading: audienceHeading.value,
-  audience: [audienceOne.value, audienceTwo.value],
-  closing: closingAnchor.value,
-  end: endAnchor.value
-}))
+// Consecutive stops connect. An array groups cards whose layout can span several rows.
+// Wrap a stop in { target, style, curvature, offset, dashed } to customize incoming paths.
+const journeyStops = computed(() => [
+  heroAnchor.value,
+  featuresHeading.value,
+  [...featureAnchors.value],
+  benefitsHeading.value,
+  [...benefitAnchors.value],
+  audienceHeading.value,
+  [audienceOne.value, audienceTwo.value],
+  closingAnchor.value,
+  endAnchor.value
+])
 let observer
 let motion
 let heroWordTimer
