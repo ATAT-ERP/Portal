@@ -21,8 +21,8 @@
       stroke-dasharray="1"
       :style="{ strokeDashoffset: 1 - segmentProgress(segment) }"
     />
-    <circle :cx="start.x" :cy="start.y" r="5" />
-    <circle :cx="end.x" :cy="end.y" r="5" />
+    <circle :cx="start.x" :cy="start.y" :r="markerRadius" />
+    <circle :cx="end.x" :cy="end.y" :r="markerRadius" />
   </svg>
 </template>
 
@@ -39,6 +39,7 @@ const progress = ref(1)
 const size = ref({ width: 0, height: 0 })
 const start = ref({ x: 0, y: 0 })
 const end = ref({ x: 0, y: 0 })
+const markerRadius = 5
 let resizeObserver
 let motion
 let geometryFrame = 0
@@ -104,6 +105,36 @@ function segmentProgress(segment) {
   return Math.max(0, Math.min(1, (progress.value - segment.start) / (segment.end - segment.start)))
 }
 
+function stackedJourney(anchors, containerRect) {
+  const segments = [
+    ['hero-to-features', anchors.hero, anchors.featuresHeading, 'top'],
+    ['features-heading', anchors.featuresHeading, anchors.features[0], 'top'],
+    ['features-one-two', anchors.features[0], anchors.features[1], 'top'],
+    ['features-two-three', anchors.features[1], anchors.features[2], 'top'],
+    ['features-to-benefits', anchors.features[2], anchors.benefitsHeading, 'top'],
+    ['benefits-heading', anchors.benefitsHeading, anchors.benefits[0], 'top'],
+    ['benefits-one-two', anchors.benefits[0], anchors.benefits[1], 'top'],
+    ['benefits-two-three', anchors.benefits[1], anchors.benefits[2], 'top'],
+    ['benefits-to-audience', anchors.benefits[2], anchors.audienceHeading, 'top'],
+    ['audience-heading', anchors.audienceHeading, anchors.audience[0], 'top'],
+    ['audience-one-two', anchors.audience[0], anchors.audience[1], 'top'],
+    ['audience-to-closing', anchors.audience[1], anchors.closing, 'top'],
+    ['closing-end', anchors.closing, anchors.end, 'bottom']
+  ]
+
+  return segments.map(([name, fromTarget, toTarget, toSide], index) => {
+    const from = point(fromTarget, 'bottom', containerRect)
+    if (name === 'hero-to-features') from.y += markerRadius
+    const to = point(toTarget, toSide, containerRect)
+    return {
+      name,
+      path: connector(from, to),
+      start: index / segments.length,
+      end: (index + 1) / segments.length
+    }
+  })
+}
+
 async function calculateGeometry() {
   geometryFrame = 0
   await nextTick()
@@ -114,13 +145,23 @@ async function calculateGeometry() {
     anchors.benefitsHeading, ...anchors.benefits, anchors.audienceHeading,
     ...anchors.audience, anchors.closing, anchors.end
   ]
-  if (window.innerWidth < 1024 || required.some(target => !element(target))) {
+  if (required.some(target => !element(target))) {
     journeyPaths.value = []
     return
   }
 
   const containerRect = container.getBoundingClientRect()
   size.value = { width: container.clientWidth, height: container.scrollHeight }
+  if (window.innerWidth <= 640) {
+    const stackedPaths = stackedJourney(anchors, containerRect)
+    start.value = point(anchors.hero, 'bottom', containerRect)
+    start.value.y += markerRadius
+    end.value = point(anchors.end, 'bottom', containerRect)
+    journeyPaths.value = stackedPaths
+    updateProgress()
+    return
+  }
+
   const featurePaths = featureJourney(anchors.features, anchors.benefitsHeading, containerRect)
   const upperMiddle = featurePaths.pop()
   const fixedSegments = [
@@ -128,6 +169,7 @@ async function calculateGeometry() {
     { name: 'features-heading', from: anchors.featuresHeading, fromSide: 'bottom', to: upperMiddle, toSide: null, direction: 'vertical', start: 0.1, end: 0.18 }
   ].map(segment => {
     const from = point(segment.from, segment.fromSide, containerRect)
+    if (segment.name === 'hero-to-features') from.y += markerRadius
     const to = segment.toSide ? point(segment.to, segment.toSide, containerRect) : segment.to
     return { ...segment, path: connector(from, to, segment.direction), from, to }
   })
