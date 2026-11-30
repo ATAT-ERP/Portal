@@ -52,7 +52,7 @@
         </div>
 
         <p class="chart-count" role="status">Mostrando {{ visibleAccounts.length }} de {{ accounts.length }} cuentas</p>
-        <p v-if="statusMessage" class="chart-message chart-message-success" role="status">{{ statusMessage }}</p>
+       
         <p v-if="actionError" class="chart-message chart-message-error" role="alert">{{ actionError }}</p>
 
         <DataTable :value="visibleAccounts" data-key="id" scrollable>
@@ -148,6 +148,7 @@ import BackLink from '../../components/BackLink.vue'
 import { accountTypes } from '../../constants/accounting.constants'
 import { createAccount, getAccounts, updateAccount } from '../../services/accounting.service'
 import { clearSession } from '../../services/session.service'
+import { showSaved } from '../../stores/saveConfirmation.store'
 import { activeCompany } from '../../stores/company.store'
 import '../../assets/css/ChartOfAccountsPage.css'
 
@@ -161,7 +162,6 @@ const accounts = ref([])
 const isLoading = ref(false)
 const listError = ref('')
 const actionError = ref('')
-const statusMessage = ref('')
 const search = ref('')
 const typeFilter = ref(null)
 const statusFilter = ref(null)
@@ -212,7 +212,6 @@ watch(activeCompany, () => {
   search.value = ''
   typeFilter.value = null
   statusFilter.value = null
-  statusMessage.value = ''
   actionError.value = ''
   dialogVisible.value = false
   loadAccounts()
@@ -292,7 +291,6 @@ async function loadAccounts(accountCreated = false) {
 function openCreate() {
   editingAccount.value = null
   resetForm()
-  statusMessage.value = ''
   dialogVisible.value = true
 }
 
@@ -307,7 +305,6 @@ function openEdit(account) {
   form.code = account.code
   form.name = account.name
   form.account_type = account.account_type
-  statusMessage.value = ''
   dialogVisible.value = true
 }
 
@@ -349,7 +346,7 @@ async function submitForm() {
       await createAccount(companyId, payload)
     }
     if (request !== listRequest || activeCompany.value?.id !== companyId) return
-    statusMessage.value = creating ? 'Cuenta creada correctamente.' : 'Cuenta actualizada correctamente.'
+    showSaved(creating ? 'Cuenta creada correctamente.' : 'Cuenta actualizada correctamente.')
     if (creating) {
       search.value = ''
       typeFilter.value = null
@@ -402,11 +399,10 @@ async function toggleActive(account) {
   if (togglingId.value !== null || !activeCompany.value) return
   const activating = !account.is_active
   actionError.value = ''
-  statusMessage.value = ''
   togglingId.value = account.id
   try {
     await updateAccount(activeCompany.value.id, account.id, { is_active: activating })
-    statusMessage.value = activating ? 'Cuenta activada.' : 'Cuenta desactivada.'
+    showSaved(activating ? 'Cuenta activada.' : 'Cuenta desactivada.')
     await loadAccounts()
   } catch (error) {
     if (handleUnauthorized(error)) return

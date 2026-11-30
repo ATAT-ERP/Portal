@@ -15,16 +15,16 @@
     <main id="contenido" ref="journeyContainer" class="index-content">
       <section class="index-hero" aria-labelledby="index-title">
         <p class="hero-kicker hero-enter">Software ERP</p>
-        <h1 id="index-title" class="hero-enter">Tu gestión,<br /><span class="hero-dynamic-line"><span class="hero-plus" aria-hidden="true">+</span><span class="hero-plus-label">más </span><span class="hero-rotating-word"><Transition name="hero-word" mode="out-in"><span :key="heroWords[heroWordIndex]">{{ heroWords[heroWordIndex] }}.</span></Transition></span><span class="hero-fixed-word">clara.</span></span></h1>
-        <p class="index-hero-description hero-enter">Un lugar para ordenar tu día a día.<br />Y dedicarle más atención a lo que viene.</p>
+        <h1 id="index-title" class="hero-enter">Tu gestión contable,<br /><span class="hero-dynamic-line"><span class="hero-rotating-word"><Transition name="hero-word" mode="out-in"><span :key="heroWords[heroWordIndex]">+ {{ heroWords[heroWordIndex] }}.</span></Transition></span><span class="hero-fixed-word">+ clara.</span></span></h1>
+        <p class="index-hero-description hero-enter">Tus clientes, tu información, tu gestión.</p>
         <div class="index-actions hero-enter">
-          <Button :as="RouterLink" to="/register">Crear mi cuenta <ArrowRight :size="18" aria-hidden="true" /></Button>
-          <Button as="a" href="#funciones" severity="secondary" variant="outlined">Conocer ATAT <ArrowDown :size="17" aria-hidden="true" /></Button>
+          <Button :as="RouterLink" to="/register">Empezar ahora <ArrowRight :size="18" aria-hidden="true" /></Button>
+          <Button as="a" href="#funciones" severity="secondary" variant="outlined">Explorar ATAT</Button>
         </div>
         <div class="index-hero-details hero-enter" aria-hidden="true">
-          <Building2 /><span></span><FileText /><span></span><BriefcaseBusiness />
+          <Users /><span></span><Cloud /><span></span><Calculator />
         </div>
-        <a ref="heroAnchor" href="#funciones" class="index-scroll hero-enter">Un poco de orden cambia el recorrido <ArrowDown :size="14" aria-hidden="true" /></a>
+        <a ref="heroAnchor" href="#funciones" class="index-scroll hero-enter">Descubrí una nueva forma de trabajar <ArrowDown :size="14" aria-hidden="true" /></a>
       </section>
 
       <section id="funciones" class="index-section" aria-labelledby="features-title">
@@ -34,7 +34,7 @@
           <p>Las herramientas para empezar a organizar tu gestión.</p>
         </div>
         <div class="index-features">
-          <article v-for="(feature, i) in features" :key="feature.title" :ref="element => featureAnchors[i] = element" data-reveal :style="{ '--delay': `${i * 80}ms` }">
+          <article v-for="(feature, i) in features" :key="feature.title" ref="featureAnchors" data-reveal :style="{ '--delay': `${i * 80}ms` }">
             <component :is="feature.icon" :size="26" aria-hidden="true" />
             <h3>{{ feature.title }}</h3>
             <p>{{ feature.description }}</p>
@@ -49,7 +49,7 @@
           <p>Información organizada para trabajar con más claridad.</p>
         </div>
         <div class="index-benefits">
-          <Card v-for="(benefit, i) in benefits" :key="benefit.title" :ref="element => benefitAnchors[i] = element" data-reveal :style="{ '--delay': `${i * 80}ms` }">
+          <Card v-for="(benefit, i) in benefits" :key="benefit.title" ref="benefitAnchors" data-reveal :style="{ '--delay': `${i * 80}ms` }">
             <template #content>
               <component :is="benefit.icon" :size="24" aria-hidden="true" />
               <h3>{{ benefit.title }}</h3>
@@ -82,7 +82,7 @@
         </div>
         <div ref="endAnchor" class="index-endpoint" aria-hidden="true"></div>
       </section>
-      <LandingJourney :container="journeyContainer" :anchors="journeyAnchors" />
+      <LandingJourney :container="journeyContainer" :stops="journeyStops" />
     </main>
     <footer class="index-footer"><span class="index-brand">A.T.A.T<span>.</span></span><p>Un lugar para tu gestión.</p></footer>
   </div>
@@ -91,7 +91,7 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ArrowDown, ArrowRight, ArrowUpRight, Building2, BriefcaseBusiness, Calculator, FileText, FolderOpen, Layers3, ListChecks, Search, Store } from '@lucide/vue'
+import { ArrowDown, ArrowRight, ArrowUpRight, Building2, Calculator, Cloud, FolderOpen, Layers3, ListChecks, Search, Store, Users } from '@lucide/vue'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import LandingJourney from '../components/landing/LandingJourney.vue'
@@ -107,7 +107,7 @@ const benefits = [
   { icon: Layers3, title: 'Menos dispersión', description: 'Reuní empresas y documentos en un mismo espacio.' },
   { icon: Search, title: 'Más claridad', description: 'Encontrá la información que necesitás para seguir trabajando.' }
 ]
-const heroWords = ['clara', 'ordenada', 'conectada', 'simple']
+const heroWords = ['clara', 'ordenada', 'integrada', 'simple']
 const heroWordIndex = ref(0)
 const landing = ref(null)
 const journeyContainer = ref(null)
@@ -121,17 +121,19 @@ const audienceOne = ref(null)
 const audienceTwo = ref(null)
 const closingAnchor = ref(null)
 const endAnchor = ref(null)
-const journeyAnchors = computed(() => ({
-  hero: heroAnchor.value,
-  featuresHeading: featuresHeading.value,
-  features: featureAnchors.value,
-  benefitsHeading: benefitsHeading.value,
-  benefits: benefitAnchors.value,
-  audienceHeading: audienceHeading.value,
-  audience: [audienceOne.value, audienceTwo.value],
-  closing: closingAnchor.value,
-  end: endAnchor.value
-}))
+// Consecutive stops connect. An array groups cards whose layout can span several rows.
+// Wrap a stop in { target, style, curvature, offset, dashed } to customize incoming paths.
+const journeyStops = computed(() => [
+  heroAnchor.value,
+  featuresHeading.value,
+  [...featureAnchors.value],
+  benefitsHeading.value,
+  [...benefitAnchors.value],
+  audienceHeading.value,
+  [audienceOne.value, audienceTwo.value],
+  closingAnchor.value,
+  endAnchor.value
+])
 let observer
 let motion
 let heroWordTimer
