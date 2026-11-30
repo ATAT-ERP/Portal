@@ -154,6 +154,7 @@
       </main>
       <AppFooter />
     </div>
+    <SaveConfirmation />
   </div>
 </template>
 
@@ -163,6 +164,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { BookOpen, Building2, CalendarDays, ChartColumn, ChevronDown, ChevronRight, Cloud, FileText, Home, LogOut, Menu, Receipt, ReceiptText, ScrollText, UserRound } from '@lucide/vue'
 import Select from 'primevue/select'
 import AppFooter from './AppFooter.vue'
+import SaveConfirmation from '../SaveConfirmation.vue'
 import { logout } from '../../services/user.service'
 import { clearSession } from '../../services/session.service'
 import { activeCompany, companies, isLoadingCompanies, loadCompanies, selectCompany } from '../../stores/company.store'

@@ -53,7 +53,6 @@
 
         <p class="journal-hint">{{ view === 'history' ? 'Se listan los asientos publicados y revertidos, en orden cronológico.' : 'Los borradores no afectan los reportes hasta que se publiquen.' }}</p>
 
-        <p v-if="statusMessage" class="journal-message journal-message-success" role="status">{{ statusMessage }}</p>
 
         <p v-if="view === 'history' && isLoading && entries.length === 0" class="journal-state" role="status">Cargando asientos...</p>
         <div v-else-if="view === 'history' && listError" class="journal-message journal-message-error" role="alert">
@@ -215,6 +214,7 @@ import { createJournalEntry, getAccounts, getJournalEntries, getJournalEntry, ge
 import { clearSession } from '../../services/session.service'
 import { activeCompany } from '../../stores/company.store'
 import '../../assets/css/JournalEntriesPage.css'
+import { showSaved } from '../../stores/saveConfirmation.store'
 
 const statusLabels = Object.fromEntries(journalEntryStatuses.map(option => [option.value, option.label]))
 const sourceLabels = Object.fromEntries(journalEntrySources.map(option => [option.value, option.label]))
@@ -244,7 +244,6 @@ let accountsRequest = 0
 const isLoading = ref(false)
 const listError = ref('')
 const hasActiveFilters = ref(false)
-const statusMessage = ref('')
 const detailVisible = ref(false)
 const loadingDetail = ref(false)
 const detailError = ref('')
@@ -282,7 +281,6 @@ watch(activeCompany, () => {
   entries.value = []
   drafts.value = []
   accounts.value = []
-  statusMessage.value = ''
   entry.value = null
   detailVisible.value = false
   pendingAction.value = null
@@ -387,7 +385,7 @@ async function saveDraft() {
   try {
     await createJournalEntry(companyId, { accounting_date: draftForm.accounting_date, description: draftForm.description.trim(), currency: draftForm.currency, lines })
     if (activeCompany.value?.id !== companyId) return
-    statusMessage.value = 'Borrador guardado correctamente.'
+    showSaved('Borrador guardado correctamente.')
     createVisible.value = false
     await loadDrafts()
   } catch (error) {
@@ -419,7 +417,6 @@ function validationErrorText(errors) {
 
 function setView(next) {
   view.value = next
-  statusMessage.value = ''
   if (next === 'drafts') loadDrafts()
 }
 /**
@@ -562,9 +559,11 @@ async function runAction() {
       ? await publishJournalEntry(companyId, target.id)
       : await reverseJournalEntry(companyId, target.id)
     if (activeCompany.value?.id !== companyId) return
-    statusMessage.value = action === 'publish'
-      ? `Asiento N° ${result.number} publicado correctamente.`
-      : `Asiento N° ${target.number} revertido. Se creó el asiento de reversión N° ${result.number}.`
+    showSaved(
+      action === 'publish'
+        ? `Asiento N° ${result.number} publicado correctamente.`
+        : `Asiento N° ${target.number} revertido. Reversión N° ${result.number}.`
+    )
     detailVisible.value = false
     await loadEntries()
     if (action === 'publish') await loadDrafts()
