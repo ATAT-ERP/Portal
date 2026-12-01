@@ -124,7 +124,6 @@
           </div>
 
           <p v-if="errorMessage" class="documents-message documents-message-error" role="alert">{{ errorMessage }}</p>
-          <p v-if="successMessage" class="documents-message documents-message-success">{{ successMessage }}</p>
 
           <button type="submit" class="documents-submit-button" :disabled="isUploading">
             <Upload :size="18" aria-hidden="true" />
@@ -216,6 +215,7 @@ import Select from 'primevue/select'
 import { downloadDocument, getDocumentSheet, getDocumentSheets, getDocuments, uploadDocument } from '../../services/document.service'
 import { clearSession } from '../../services/session.service'
 import { activeCompany } from '../../stores/company.store'
+import { showSaved } from '../../stores/saveConfirmation.store'
 import '../../assets/css/DocumentsPage.css'
 
 const MAX_FILE_SIZE = 6 * 1024 * 1024
@@ -235,7 +235,6 @@ const selectedFile = ref(null)
 const name = ref('')
 const isUploading = ref(false)
 const errorMessage = ref('')
-const successMessage = ref('')
 const documents = ref([])
 const isLoadingDocuments = ref(false)
 const listError = ref('')
@@ -302,7 +301,6 @@ function handleSearchInput() {
 function handleFileChange(event) {
   const file = event.target.files[0]
   errorMessage.value = ''
-  successMessage.value = ''
 
   if (file && file.size > MAX_FILE_SIZE) {
     selectedFile.value = null
@@ -316,7 +314,6 @@ function handleFileChange(event) {
 
 async function handleSubmit() {
   errorMessage.value = ''
-  successMessage.value = ''
 
   if (!activeCompany.value) {
     errorMessage.value = 'Seleccioná una compañía antes de subir un documento.'
@@ -339,7 +336,7 @@ async function handleSubmit() {
     selectedFile.value = null
     fileInput.value.value = ''
     name.value = ''
-    successMessage.value = 'Documento cargado correctamente.'
+    showSaved('Documento cargado correctamente.')
     await loadDocuments()
   } catch (error) {
     if (handleUnauthorizedError(error)) return

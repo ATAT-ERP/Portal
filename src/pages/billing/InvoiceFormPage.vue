@@ -12,7 +12,6 @@
           <Button label="Nueva factura" severity="secondary" outlined :disabled="busy || uncertain" @click="newInvoice" />
         </div>
         <p v-if="!activePoints.length" class="invoice-form-state">No hay puntos de venta activos. <RouterLink to="/billing/points-of-sale">Administrar puntos de venta</RouterLink></p>
-        <p v-if="notice" class="invoice-form-notice" role="status">{{ notice }}</p>
         <p v-if="errorMessage" class="invoice-form-error" role="alert">{{ errorMessage }}</p>
         <div v-if="uncertain" class="invoice-form-warning" role="alert">
           {{ uncertainMessage }}
@@ -94,6 +93,7 @@ import { invoiceTypes, taxTreatments as treatments, vatConditions, vatRates as r
 import { createInvoice, createInvoiceItem, deleteInvoiceItem, getInvoice, getInvoices, getPointsOfSale, issueInvoice, updateInvoice, updateInvoiceItem } from '../../services/billing.service'
 import { clearSession } from '../../services/session.service'
 import { activeCompany, selectCompany } from '../../stores/company.store'
+import { showSaved } from '../../stores/saveConfirmation.store'
 import '../../assets/css/InvoiceFormPage.css'
 
 /**
@@ -147,7 +147,6 @@ const busy = ref(false)
 const loadError = ref('')
 const missingProfile = ref(false)
 const errorMessage = ref('')
-const notice = ref('')
 const uncertain = ref(false)
 const uncertainMessage = ref('')
 const confirmIssue = ref(false)
@@ -198,7 +197,7 @@ function reset() {
   Object.assign(form, emptyHeader())
   savedHeader.value = JSON.stringify(form)
   points.value = []; drafts.value = []; invoice.value = null; itemOpen.value = false
-  errors.value = {}; itemErrors.value = {}; errorMessage.value = ''; notice.value = ''
+  errors.value = {}; itemErrors.value = {}; errorMessage.value = ''
   uncertain.value = false; uncertainMessage.value = ''; confirmIssue.value = false
 }
 
@@ -264,7 +263,7 @@ async function resumeDraft(id) {
  */
 async function fetchInvoice(id) {
   const version = generation
-  busy.value = true; errorMessage.value = ''; notice.value = ''
+  busy.value = true; errorMessage.value = ''
   try {
     const result = await getInvoice(activeCompany.value.id, id)
     if (version !== generation) return
@@ -311,7 +310,7 @@ function displayError(error, target) {
  */
 async function saveHeader() {
   if (busy.value || uncertain.value || itemOpen.value || !activeCompany.value) return
-  errors.value = {}; errorMessage.value = ''; notice.value = ''
+  errors.value = {}; errorMessage.value = ''
   for (const field of headerFields.filter(field => field.required)) if (form[field.key] === null || !String(form[field.key]).trim()) errors.value[field.key] = 'Este campo es obligatorio.'
   if (Object.keys(errors.value).length) return
   const version = generation; const companyId = activeCompany.value.id; const creating = !invoice.value
@@ -320,7 +319,7 @@ async function saveHeader() {
   try {
     const result = creating ? await createInvoice(companyId, payload) : await updateInvoice(companyId, invoice.value.id, payload)
     if (version !== generation) return
-    applyInvoice(result); notice.value = `Borrador #${result.id} guardado correctamente.`
+    applyInvoice(result); showSaved(`Borrador #${result.id} guardado correctamente.`)
     if (creating) drafts.value.unshift({ id: result.id, label: `#${result.id} · ${result.invoice_type_display} · ${result.receiver_name}` })
   } catch (error) {
     if (version !== generation) return
@@ -348,7 +347,7 @@ function editItem(data) { if (itemOpen.value && !allowDiscard()) return; for (co
  */
 async function saveItem() {
   if (busy.value || uncertain.value) return
-  itemErrors.value = {}; errorMessage.value = ''; notice.value = ''
+  itemErrors.value = {}; errorMessage.value = ''
   for (const field of itemFields.filter(field => field.required)) if (item[field.key] === null || !String(item[field.key]).trim()) itemErrors.value[field.key] = 'Este campo es obligatorio.'
   if (item.quantity && (!/^\d{1,8}(\.\d{1,2})?$/.test(item.quantity) || !/[1-9]/.test(item.quantity))) itemErrors.value.quantity = 'Ingresá una cantidad positiva con hasta dos decimales.'
   if (item.unit_price && !/^\d{1,12}(\.\d{1,2})?$/.test(item.unit_price)) itemErrors.value.unit_price = 'Ingresá un precio no negativo con hasta dos decimales.'
@@ -362,7 +361,7 @@ async function saveItem() {
     if (version !== generation) return
     if (id === null) invoice.value.items.push(result)
     else invoice.value.items.splice(invoice.value.items.findIndex(entry => entry.id === id), 1, result)
-    itemOpen.value = false; notice.value = 'Ítem guardado correctamente.'
+    itemOpen.value = false; showSaved('Ítem guardado correctamente.')
   } catch (error) {
     if (version !== generation) return
     if (!error.status || error.status >= 500) { uncertain.value = true; uncertainMessage.value = 'No se pudo confirmar si se guardó el ítem. Comprobá el estado antes de continuar.' }
@@ -377,13 +376,13 @@ async function saveItem() {
 async function removeItem(entry) {
   if (busy.value || uncertain.value || !window.confirm('¿Quitar este ítem del borrador?')) return
   const version = generation; const companyId = activeCompany.value.id; const invoiceId = invoice.value.id
-  busy.value = true; errorMessage.value = ''; notice.value = ''
+  busy.value = true; errorMessage.value = ''
   try {
     await deleteInvoiceItem(companyId, invoiceId, entry.id)
     if (version !== generation) return
     invoice.value.items = invoice.value.items.filter(value => value.id !== entry.id)
     if (itemId.value === entry.id) itemOpen.value = false
-    notice.value = 'Ítem eliminado.'
+    showSaved('Ítem eliminado.')
   } catch (error) {
     if (version !== generation) return
     if (!error.status || error.status >= 500) { uncertain.value = true; uncertainMessage.value = 'No se pudo confirmar si se eliminó el ítem. Comprobá el estado antes de continuar.' }
@@ -398,11 +397,11 @@ async function removeItem(entry) {
 async function emitInvoice() {
   if (busy.value || uncertain.value || !invoice.value || headerDirty.value || itemOpen.value) return
   const version = generation; const companyId = activeCompany.value.id; const invoiceId = invoice.value.id
-  busy.value = true; errorMessage.value = ''; notice.value = ''
+  busy.value = true; errorMessage.value = ''
   try {
     const result = await issueInvoice(companyId, invoiceId)
     if (version !== generation) return
-    applyInvoice(result); confirmIssue.value = false; notice.value = 'Factura emitida internamente.'
+    applyInvoice(result); confirmIssue.value = false; showSaved('Factura emitida internamente.')
   } catch (error) {
     if (version !== generation) return
     confirmIssue.value = false

@@ -22,7 +22,6 @@
       </div>
       <template v-else>
         <p v-if="actionError" class="points-error" role="alert">{{ actionError }}</p>
-        <p v-if="successMessage" class="points-success" role="status">{{ successMessage }}</p>
         <DataTable :value="points" data-key="id" scrollable>
           <template #empty>Todavía no hay puntos de venta para esta compañía.</template>
           <Column field="number" header="Número" />
@@ -49,6 +48,7 @@ import DataTable from 'primevue/datatable'
 import { activatePointOfSale, createPointOfSale, deactivatePointOfSale, getPointsOfSale } from '../../services/billing.service'
 import { clearSession } from '../../services/session.service'
 import { activeCompany } from '../../stores/company.store'
+import { showSaved } from '../../stores/saveConfirmation.store'
 import '../../assets/css/PointsOfSalePage.css'
 
 const router = useRouter()
@@ -58,7 +58,6 @@ const isSaving = ref(false)
 const savingId = ref(null)
 const loadError = ref('')
 const actionError = ref('')
-const successMessage = ref('')
 const missingProfile = ref(false)
 let loadId = 0
 let companyVersion = 0
@@ -69,7 +68,6 @@ watch(activeCompany, () => {
   points.value = []
   loadError.value = ''
   actionError.value = ''
-  successMessage.value = ''
   missingProfile.value = false
   loadPoints()
 }, { immediate: true, flush: 'sync' })
@@ -150,10 +148,9 @@ async function runAction(pointId, action, message) {
   isSaving.value = true
   savingId.value = pointId
   actionError.value = ''
-  successMessage.value = ''
   try {
     await action(companyId, pointId)
-    if (version === companyVersion) successMessage.value = message
+    if (version === companyVersion) showSaved(message)
   } catch (error) {
     if (version !== companyVersion) return
     if (handleUnauthorized(error)) { refresh = false; return }

@@ -27,7 +27,6 @@
     </section>
 
     <section class="deadlines-card" aria-label="Calendario y tareas de vencimientos">
-      <p v-if="successMessage" class="deadlines-feedback deadlines-feedback-success" role="status">{{ successMessage }}</p>
       <p v-if="actionError" class="deadlines-feedback deadlines-feedback-error" role="alert">{{ actionError }}</p>
       <form class="deadlines-filters" @submit.prevent="applyFilters">
         <label class="deadlines-field" for="deadline-filter-company">
@@ -243,6 +242,7 @@ import BackLink from '../../components/BackLink.vue'
 import { getCompanies } from '../../services/company.service'
 import { createDeadline, deleteDeadline, getDeadline, getDeadlines, patchDeadline, updateDeadline } from '../../services/deadline.service'
 import { clearSession } from '../../services/session.service'
+import { showSaved } from '../../stores/saveConfirmation.store'
 import '../../assets/css/DeadlinesPage.css'
 
 const router = useRouter()
@@ -253,7 +253,6 @@ const isLoading = ref(false)
 const loadError = ref('')
 const companiesError = ref('')
 const actionError = ref('')
-const successMessage = ref('')
 const formError = ref('')
 const deleteError = ref('')
 const formVisible = ref(false)
@@ -472,7 +471,6 @@ function openCreate() {
   resetForm()
   form.due_date = selectedDate.value
   actionError.value = ''
-  successMessage.value = ''
   editingDeadline.value = null
   formVisible.value = true
 }
@@ -480,7 +478,6 @@ function openCreate() {
 async function openEdit(deadline) {
   resetForm()
   actionError.value = ''
-  successMessage.value = ''
   editingLoading.value = true
   editingDeadline.value = deadline
   formVisible.value = true
@@ -528,14 +525,13 @@ async function saveDeadline() {
   formError.value = ''
   fieldErrors.value = {}
   actionError.value = ''
-  successMessage.value = ''
   try {
     if (editingDeadline.value) {
       await updateDeadline(editingDeadline.value.id, data)
-      successMessage.value = 'Vencimiento actualizado correctamente.'
+      showSaved('Vencimiento actualizado correctamente.')
     } else {
       await createDeadline(data)
-      successMessage.value = 'Vencimiento creado correctamente.'
+      showSaved('Vencimiento creado correctamente.')
     }
     formVisible.value = false
     await loadDeadlines()
@@ -586,10 +582,9 @@ async function toggleStatus(deadline) {
   if (isSaving.value || !canWrite(deadline)) return
   isSaving.value = true
   actionError.value = ''
-  successMessage.value = ''
   try {
     await patchDeadline(deadline.id, { status: deadline.status === 'pending' ? 'completed' : 'pending' })
-    successMessage.value = deadline.status === 'pending' ? 'Tarea completada.' : 'Tarea reabierta.'
+    showSaved(deadline.status === 'pending' ? 'Tarea completada.' : 'Tarea reabierta.')
     await loadDeadlines()
   } catch (error) {
     if (!handleUnauthorized(error)) actionError.value = requestError(error, 'No se pudo actualizar el estado de la tarea.')
@@ -610,11 +605,10 @@ async function confirmDelete() {
   isSaving.value = true
   deleteError.value = ''
   actionError.value = ''
-  successMessage.value = ''
   try {
     await deleteDeadline(deadlineToDelete.value.id)
     deleteVisible.value = false
-    successMessage.value = 'Vencimiento eliminado correctamente.'
+    showSaved('Vencimiento eliminado correctamente.')
     deadlineToDelete.value = null
     await loadDeadlines()
   } catch (error) {

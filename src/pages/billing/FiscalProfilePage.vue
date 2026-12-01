@@ -33,7 +33,6 @@
             <span v-if="fieldErrors.business_start_date" id="date-error" class="fiscal-field-error" role="alert">{{ fieldErrors.business_start_date }}</span>
           </div>
           <p v-if="saveError" class="fiscal-error" role="alert">{{ saveError }}</p>
-          <p v-if="successMessage" class="fiscal-success" role="status">{{ successMessage }}</p>
           <Button type="submit" :disabled="isSaving" :loading="isSaving" :label="isSaving ? 'Guardando...' : profileState === 'missing' ? 'Crear perfil fiscal' : 'Guardar cambios'" />
         </form>
       </template>
@@ -54,6 +53,7 @@ import { vatConditions } from '../../constants/billing.constants'
 import { createFiscalProfile, getFiscalProfile, updateFiscalProfile } from '../../services/billing.service'
 import { clearSession } from '../../services/session.service'
 import { activeCompany } from '../../stores/company.store'
+import { showSaved } from '../../stores/saveConfirmation.store'
 import '../../assets/css/FiscalProfilePage.css'
 
 const router = useRouter()
@@ -64,7 +64,6 @@ const isLoading = ref(false)
 const isSaving = ref(false)
 const loadError = ref('')
 const saveError = ref('')
-const successMessage = ref('')
 let loadId = 0
 let companyVersion = 0
 let mounted = true
@@ -80,7 +79,6 @@ function resetForm() {
   profileState.value = ''
   loadError.value = ''
   saveError.value = ''
-  successMessage.value = ''
 }
 
 watch(activeCompany, () => {
@@ -153,7 +151,6 @@ async function saveProfile() {
   if (isSaving.value || !activeCompany.value) return
   Object.assign(fieldErrors, { vat_condition: '', gross_income: '', business_start_date: '' })
   saveError.value = ''
-  successMessage.value = ''
   if (form.vat_condition === null) {
     fieldErrors.vat_condition = 'Seleccioná una condición frente al IVA.'
     return
@@ -167,7 +164,7 @@ async function saveProfile() {
     const profile = creating ? await createFiscalProfile(companyId, payload) : await updateFiscalProfile(companyId, payload)
     if (version === companyVersion) {
       showProfile(profile)
-      successMessage.value = 'Perfil fiscal guardado correctamente.'
+      showSaved('Perfil fiscal guardado correctamente.')
     }
   } catch (error) {
     if (version !== companyVersion || handleUnauthorized(error)) return
