@@ -4,134 +4,152 @@
       <div class="documents-header-icon" aria-hidden="true">
         <FileUp :size="24" />
       </div>
-      <div>
+      <div class="documents-header-text">
         <h1>Documentos</h1>
         <p>Consultá y cargá documentos de la compañía activa.</p>
       </div>
+      <button v-if="activeCompany" type="button" class="documents-upload-button" @click="openUpload">
+        <Upload :size="18" aria-hidden="true" />
+        <span>Subir documento</span>
+      </button>
     </header>
 
-    <div class="documents-layout">
-      <section class="documents-card documents-list-card" aria-labelledby="documents-list-title">
-        <header class="documents-list-header">
-          <h2 id="documents-list-title" class="documents-card-title">Documentos cargados</h2>
-          <span v-if="activeCompany && !isLoadingDocuments && !listError" class="documents-count">
-            {{ documents.length }} {{ documents.length === 1 ? 'resultado' : 'resultados' }}
-          </span>
-        </header>
+    <section class="documents-card" aria-labelledby="documents-list-title">
+      <h2 id="documents-list-title" class="documents-sr-only">Documentos cargados</h2>
 
-        <div v-if="activeCompany" class="documents-search">
+      <div v-if="activeCompany" class="documents-toolbar">
+        <div class="documents-search">
           <label for="documents-search" class="documents-sr-only">Buscar documentos</label>
           <Search class="documents-search-icon" :size="18" aria-hidden="true" />
           <input id="documents-search" v-model="searchQuery" type="search"
             placeholder="Buscar por nombre" @input="handleSearchInput"/>
         </div>
+        <span v-if="!isLoadingDocuments && !listError" class="documents-count">
+          {{ documents.length }} {{ documents.length === 1 ? 'resultado' : 'resultados' }}
+        </span>
+      </div>
 
-        <div v-if="!activeCompany" class="documents-empty">
-          <span class="documents-empty-icon" aria-hidden="true">
-            <FolderOpen :size="26" />
+      <div v-if="!activeCompany" class="documents-empty">
+        <span class="documents-empty-icon" aria-hidden="true">
+          <FolderOpen :size="26" />
+        </span>
+        <p class="documents-empty-title">Seleccioná una compañía para ver sus documentos.</p>
+      </div>
+      <p v-else-if="isLoadingDocuments" class="documents-list-state" role="status">Cargando documentos...</p>
+      <p v-else-if="listError" class="documents-message documents-message-error" role="alert">{{ listError }}</p>
+      <div v-else-if="documents.length === 0" class="documents-empty">
+        <span class="documents-empty-icon" aria-hidden="true">
+          <FolderOpen :size="26" />
+        </span>
+        <p class="documents-empty-title">
+          {{ searchQuery ? 'No se encontraron documentos para la búsqueda.' : 'Todavía no hay documentos en esta compañía.' }}
+        </p>
+      </div>
+
+      <template v-else>
+        <p v-if="downloadError" class="documents-message documents-message-error" role="alert">{{ downloadError }}</p>
+
+        <ul class="documents-grid">
+          <li
+            v-for="document in documents"
+            :key="document.id"
+            :class="['documents-file', `documents-file-${fileKind(document.mime_type).tone}`]"
+          >
+            <div class="documents-file-body">
+              <div class="documents-file-head">
+                <span class="documents-file-icon" aria-hidden="true">
+                  <component :is="fileKind(document.mime_type).icon" :size="22" />
+                </span>
+                <div class="documents-file-text">
+                  <h3 class="documents-file-title" :title="document.name || document.original_name">{{ document.name || document.original_name }}</h3>
+                  <p v-if="document.name && document.original_name && document.original_name !== document.name" class="documents-file-original">{{ document.original_name }}</p>
+                </div>
+              </div>
+              <p class="documents-file-meta">
+                <span class="documents-type">{{ formatType(document.mime_type) }}</span>
+                <span>{{ formatSize(document.size) }}</span>
+                <span>{{ formatDate(document.created_at) }}</span>
+              </p>
+            </div>
+
+            <div class="documents-file-actions">
+              <button
+                v-if="isExcelDocument(document)"
+                v-tooltip.top="'Vista previa'"
+                type="button"
+                class="documents-icon-button"
+                :aria-label="`Vista previa de ${document.name || document.original_name}`"
+                @click="openExcelPreview(document)"
+              >
+                <Eye :size="18" aria-hidden="true" />
+              </button>
+              <button
+                v-tooltip.top="downloadingDocumentId === document.id ? 'Descargando...' : 'Descargar'"
+                type="button"
+                class="documents-icon-button"
+                :aria-label="`Descargar ${document.name || document.original_name}`"
+                :aria-busy="downloadingDocumentId === document.id"
+                :disabled="downloadingDocumentId === document.id"
+                @click="handleDownload(document)"
+              >
+                <Download :size="18" aria-hidden="true" />
+              </button>
+            </div>
+          </li>
+        </ul>
+      </template>
+    </section>
+
+    <Dialog
+      v-model:visible="uploadVisible"
+      modal
+      header="Subir nuevo documento"
+      :style="{ width: 'min(30rem, 95vw)' }"
+      :closable="!isUploading"
+      :close-on-escape="!isUploading"
+      @hide="resetUploadForm"
+    >
+      <form class="documents-form" @submit.prevent="handleSubmit" novalidate>
+        <p :class="['documents-company', { 'documents-company-missing': !activeCompany }]">
+          <Info class="documents-company-icon" :size="18" aria-hidden="true" />
+          <span>
+            Compañía activa: <strong>{{ activeCompany ? activeCompany.name : 'Seleccioná una compañía antes de subir un documento.' }}</strong>
           </span>
-          <p class="documents-empty-title">Seleccioná una compañía para ver sus documentos.</p>
+        </p>
+
+        <div class="documents-field">
+          <label for="document-file">Archivo *</label>
+          <input
+            id="document-file"
+            ref="fileInput"
+            type="file"
+            accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx,application/pdf,image/jpeg,image/png,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            :disabled="isUploading"
+            @change="handleFileChange"
+          />
+          <span class="documents-hint">PDF, JPG, PNG, DOCX o XLSX. Máximo 6 MiB.</span>
+          <span v-if="selectedFile" class="documents-file-name">{{ selectedFile.name }}</span>
         </div>
-        <p v-else-if="isLoadingDocuments" class="documents-list-state" role="status">Cargando documentos...</p>
-        <p v-else-if="listError" class="documents-message documents-message-error" role="alert">{{ listError }}</p>
-        <div v-else-if="documents.length === 0" class="documents-empty">
-          <span class="documents-empty-icon" aria-hidden="true">
-            <FolderOpen :size="26" />
-          </span>
-          <p class="documents-empty-title">
-            {{ searchQuery ? 'No se encontraron documentos para la búsqueda.' : 'Todavía no hay documentos en esta compañía.' }}
-          </p>
+
+        <div class="documents-field">
+          <label for="document-name">Nombre</label>
+          <input
+            id="document-name"
+            v-model="name"
+            type="text"
+            placeholder="Opcional"
+            :disabled="isUploading"
+          />
         </div>
 
-        <div v-else class="documents-table-wrapper">
-          <table class="documents-table">
-            <caption class="documents-sr-only">Documentos cargados</caption>
-            <thead>
-              <tr>
-                <th scope="col">Nombre</th>
-                <th scope="col">Tipo</th>
-                <th scope="col">Tamaño</th>
-                <th scope="col">Creado</th>
-                <th scope="col">Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="document in documents" :key="document.id">
-                <td>
-                  <strong>{{ document.name || document.original_name }}</strong>
-                  <span v-if="document.original_name && document.original_name !== document.name" class="documents-original-name">{{ document.original_name }}</span>
-                </td>
-                <td><span class="documents-type">{{ formatType(document.mime_type) }}</span></td>
-                <td class="documents-nowrap">{{ formatSize(document.size) }}</td>
-                <td class="documents-nowrap">{{ formatDate(document.created_at) }}</td>
-                <td>
-                  <div class="documents-file-actions">
-                    <button v-if="isExcelDocument(document)" type="button" class="documents-download-button" @click="openExcelPreview(document)">
-                      <Eye :size="16" aria-hidden="true" />
-                      <span>Vista previa</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="documents-download-button"
-                      :disabled="downloadingDocumentId === document.id"
-                      @click="handleDownload(document)"
-                    >
-                      <Download :size="16" aria-hidden="true" />
-                      <span>{{ downloadingDocumentId === document.id ? 'Descargando...' : 'Descargar' }}</span>
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+        <p v-if="errorMessage" class="documents-message documents-message-error" role="alert">{{ errorMessage }}</p>
 
-      <section class="documents-card documents-upload-card" aria-labelledby="documents-upload-title">
-        <h2 id="documents-upload-title" class="documents-card-title">Subir nuevo documento</h2>
-
-        <form class="documents-form" @submit.prevent="handleSubmit" novalidate>
-          <p :class="['documents-company', { 'documents-company-missing': !activeCompany }]">
-            <Info class="documents-company-icon" :size="18" aria-hidden="true" />
-            <span>
-              Compañía activa: <strong>{{ activeCompany ? activeCompany.name : 'Seleccioná una compañía antes de subir un documento.' }}</strong>
-            </span>
-          </p>
-
-          <div class="documents-field">
-            <label for="document-file">Archivo *</label>
-            <input
-              id="document-file"
-              ref="fileInput"
-              type="file"
-              accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx,application/pdf,image/jpeg,image/png,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              :disabled="isUploading"
-              @change="handleFileChange"
-            />
-            <span class="documents-hint">PDF, JPG, PNG, DOCX o XLSX. Máximo 6 MiB.</span>
-            <span v-if="selectedFile" class="documents-file-name">{{ selectedFile.name }}</span>
-          </div>
-
-          <div class="documents-field">
-            <label for="document-name">Nombre</label>
-            <input
-              id="document-name"
-              v-model="name"
-              type="text"
-              placeholder="Opcional"
-              :disabled="isUploading"
-            />
-          </div>
-
-          <p v-if="errorMessage" class="documents-message documents-message-error" role="alert">{{ errorMessage }}</p>
-
-          <button type="submit" class="documents-submit-button" :disabled="isUploading">
-            <Upload :size="18" aria-hidden="true" />
-            <span>{{ isUploading ? 'Subiendo...' : 'Subir documento' }}</span>
-          </button>
-        </form>
-      </section>
-    </div>
+        <button type="submit" class="documents-submit-button" :disabled="isUploading">
+          <Upload :size="18" aria-hidden="true" />
+          <span>{{ isUploading ? 'Subiendo...' : 'Subir documento' }}</span>
+        </button>
+      </form>
+    </Dialog>
 
     <Dialog
       v-model:visible="previewVisible"
@@ -209,14 +227,18 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import BackLink from '../../components/BackLink.vue'
-import { Download, Eye, FileSpreadsheet, FileUp, FolderOpen, Info, Search, Upload } from '@lucide/vue'
+import { Download, Eye, FileImage, FileSpreadsheet, FileText, FileType, FileUp, FolderOpen, Info, Search, Upload } from '@lucide/vue'
 import Dialog from 'primevue/dialog'
 import Select from 'primevue/select'
+import Tooltip from 'primevue/tooltip'
 import { downloadDocument, getDocumentSheet, getDocumentSheets, getDocuments, uploadDocument } from '../../services/document.service'
 import { clearSession } from '../../services/session.service'
 import { activeCompany } from '../../stores/company.store'
 import { showSaved } from '../../stores/saveConfirmation.store'
 import '../../assets/css/DocumentsPage.css'
+
+// Registro local de la directiva: evita tocar main.js
+const vTooltip = Tooltip
 
 const MAX_FILE_SIZE = 6 * 1024 * 1024
 const PREVIEW_ROW_LIMIT = 100
@@ -229,12 +251,24 @@ const MIME_LABELS = {
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'XLSX'
 }
 
+// Ícono y tono de color por tipo de archivo
+const FILE_KINDS = {
+  'application/pdf': { tone: 'pdf', icon: FileText },
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': { tone: 'doc', icon: FileType },
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': { tone: 'sheet', icon: FileSpreadsheet },
+  'image/jpeg': { tone: 'image', icon: FileImage },
+  'image/png': { tone: 'image', icon: FileImage }
+}
+const DEFAULT_FILE_KIND = { tone: 'other', icon: FileText }
+
 const router = useRouter()
 const fileInput = ref(null)
 const selectedFile = ref(null)
 const name = ref('')
 const isUploading = ref(false)
+const uploadVisible = ref(false)
 const errorMessage = ref('')
+const downloadError = ref('')
 const documents = ref([])
 const isLoadingDocuments = ref(false)
 const listError = ref('')
@@ -258,6 +292,8 @@ let searchTimeout
 
 watch(activeCompany, () => {
   searchQuery.value = ''
+  downloadError.value = ''
+  uploadVisible.value = false
   window.clearTimeout(searchTimeout)
   loadDocuments()
 }, { immediate: true })
@@ -296,6 +332,18 @@ async function loadDocuments() {
 function handleSearchInput() {
   window.clearTimeout(searchTimeout)
   searchTimeout = window.setTimeout(loadDocuments, 300)
+}
+
+function openUpload() {
+  errorMessage.value = ''
+  uploadVisible.value = true
+}
+
+// Al cerrar el diálogo se descarta lo elegido: el input se desmonta y no debe quedar un archivo "fantasma"
+function resetUploadForm() {
+  selectedFile.value = null
+  name.value = ''
+  errorMessage.value = ''
 }
 
 function handleFileChange(event) {
@@ -337,6 +385,7 @@ async function handleSubmit() {
     fileInput.value.value = ''
     name.value = ''
     showSaved('Documento cargado correctamente.')
+    uploadVisible.value = false
     await loadDocuments()
   } catch (error) {
     if (handleUnauthorizedError(error)) return
@@ -348,7 +397,7 @@ async function handleSubmit() {
 }
 
 async function handleDownload(document) {
-  errorMessage.value = ''
+  downloadError.value = ''
   downloadingDocumentId.value = document.id
 
   try {
@@ -361,7 +410,7 @@ async function handleDownload(document) {
   } catch (error) {
     if (handleUnauthorizedError(error)) return
 
-    errorMessage.value = error instanceof Error ? error.message : 'No se pudo descargar el documento. Intentá nuevamente.'
+    downloadError.value = error instanceof Error ? error.message : 'No se pudo descargar el documento. Intentá nuevamente.'
   } finally {
     downloadingDocumentId.value = null
   }
@@ -479,6 +528,10 @@ function handleUnauthorizedError(error) {
   clearSession()
   router.push('/login')
   return true
+}
+
+function fileKind(mimeType) {
+  return FILE_KINDS[mimeType] ?? DEFAULT_FILE_KIND
 }
 
 function formatType(mimeType) {
