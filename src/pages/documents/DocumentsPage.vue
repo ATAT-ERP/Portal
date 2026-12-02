@@ -74,12 +74,12 @@
 
             <div class="documents-file-actions">
               <button
-                v-if="isExcelDocument(document)"
+                v-if="previewKind(document)"
                 v-tooltip.top="'Vista previa'"
                 type="button"
                 class="documents-icon-button"
                 :aria-label="`Vista previa de ${document.name || document.original_name}`"
-                @click="openExcelPreview(document)"
+                @click="openPreview(document)"
               >
                 <Eye :size="18" aria-hidden="true" />
               </button>
@@ -159,63 +159,84 @@
     >
       <template #header>
         <div class="documents-preview-dialog-header">
-          <span class="documents-preview-dialog-icon" aria-hidden="true"><FileSpreadsheet :size="21" /></span>
+          <span :class="['documents-preview-dialog-icon', `documents-file-${previewAppearance.tone}`]" aria-hidden="true">
+            <component :is="previewAppearance.icon" :size="21" />
+          </span>
           <div>
             <strong>{{ previewDocument ? previewDocument.original_name : '' }}</strong>
-            <span>Vista previa de Excel</span>
+            <span>{{ previewSubtitle }}</span>
           </div>
         </div>
       </template>
       <div v-if="previewDocument" class="documents-excel-preview">
-        <p v-if="previewLoadingSheets" class="documents-preview-state" role="status">Cargando hojas...</p>
-        <div v-else-if="previewSheetsError" class="documents-preview-error" role="alert">
-          <p>{{ previewSheetsError }}</p>
-          <button type="button" class="documents-download-button" @click="loadPreviewSheets(previewDocument, previewRequestId)">Reintentar</button>
-        </div>
-        <p v-else-if="!previewSheets.length" class="documents-preview-state">Este libro no contiene hojas para mostrar.</p>
-        <div v-else class="documents-preview-content">
-          <div class="documents-preview-toolbar">
-            <label class="documents-preview-sheet-field" for="documents-preview-sheet">
-              <span>Hoja</span>
-              <Select
-                input-id="documents-preview-sheet"
-                v-model="selectedPreviewSheet"
-                :options="previewSheets"
-                :disabled="previewLoadingSheets"
-                @update:model-value="handlePreviewSheetChange"
-              />
-            </label>
-            <p v-if="previewLoadingRows" class="documents-preview-count" role="status">Cargando filas...</p>
-            <p v-else-if="!previewSheetError" class="documents-preview-count">{{ visiblePreviewRows.length }} de {{ previewRows.length }} filas</p>
+        <template v-if="currentPreviewKind === 'sheet'">
+          <p v-if="previewLoadingSheets" class="documents-preview-state" role="status">Cargando hojas...</p>
+          <div v-else-if="previewSheetsError" class="documents-preview-error" role="alert">
+            <p>{{ previewSheetsError }}</p>
+            <button type="button" class="documents-download-button" @click="loadPreviewSheets(previewDocument, previewRequestId)">Reintentar</button>
           </div>
-
-          <p v-if="previewSheetError" class="documents-preview-error" role="alert">
-            {{ previewSheetError }}
-            <button type="button" class="documents-download-button" @click="loadPreviewSheet(selectedPreviewSheet, previewRequestId)">Reintentar</button>
-          </p>
-          <template v-else-if="!previewLoadingRows">
-            <div class="documents-preview-table-wrapper" tabindex="0" aria-label="Datos de la hoja seleccionada">
-              <table class="documents-preview-table">
-                <caption class="documents-sr-only">Datos de {{ selectedPreviewSheet }}</caption>
-                <thead>
-                  <tr>
-                    <th class="documents-preview-row-number" scope="col">Fila</th>
-                    <th v-for="columnIndex in previewColumnCount" :key="columnIndex" scope="col">{{ columnLabel(columnIndex - 1) }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="(row, rowIndex) in visiblePreviewRows" :key="rowIndex">
-                    <th class="documents-preview-row-number" scope="row">{{ rowIndex + 1 }}</th>
-                    <td v-for="columnIndex in previewColumnCount" :key="columnIndex" :class="{ 'is-number': typeof row[columnIndex - 1] === 'number' }">
-                      <span class="documents-preview-cell-value">{{ row[columnIndex - 1] ?? '' }}</span>
-                    </td>
-                  </tr>
-                  <tr v-if="!previewRows.length"><td class="documents-preview-empty-cell" :colspan="previewColumnCount + 1">Esta hoja no tiene filas para mostrar.</td></tr>
-                </tbody>
-              </table>
+          <p v-else-if="!previewSheets.length" class="documents-preview-state">Este libro no contiene hojas para mostrar.</p>
+          <div v-else class="documents-preview-content">
+            <div class="documents-preview-toolbar">
+              <label class="documents-preview-sheet-field" for="documents-preview-sheet">
+                <span>Hoja</span>
+                <Select
+                  input-id="documents-preview-sheet"
+                  v-model="selectedPreviewSheet"
+                  :options="previewSheets"
+                  :disabled="previewLoadingSheets"
+                  @update:model-value="handlePreviewSheetChange"
+                />
+              </label>
+              <p v-if="previewLoadingRows" class="documents-preview-count" role="status">Cargando filas...</p>
+              <p v-else-if="!previewSheetError" class="documents-preview-count">{{ visiblePreviewRows.length }} de {{ previewRows.length }} filas</p>
             </div>
-          </template>
-        </div>
+
+            <p v-if="previewSheetError" class="documents-preview-error" role="alert">
+              {{ previewSheetError }}
+              <button type="button" class="documents-download-button" @click="loadPreviewSheet(selectedPreviewSheet, previewRequestId)">Reintentar</button>
+            </p>
+            <template v-else-if="!previewLoadingRows">
+              <div class="documents-preview-table-wrapper" tabindex="0" aria-label="Datos de la hoja seleccionada">
+                <table class="documents-preview-table">
+                  <caption class="documents-sr-only">Datos de {{ selectedPreviewSheet }}</caption>
+                  <thead>
+                    <tr>
+                      <th class="documents-preview-row-number" scope="col">Fila</th>
+                      <th v-for="columnIndex in previewColumnCount" :key="columnIndex" scope="col">{{ columnLabel(columnIndex - 1) }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="(row, rowIndex) in visiblePreviewRows" :key="rowIndex">
+                      <th class="documents-preview-row-number" scope="row">{{ rowIndex + 1 }}</th>
+                      <td v-for="columnIndex in previewColumnCount" :key="columnIndex" :class="{ 'is-number': typeof row[columnIndex - 1] === 'number' }">
+                        <span class="documents-preview-cell-value">{{ row[columnIndex - 1] ?? '' }}</span>
+                      </td>
+                    </tr>
+                    <tr v-if="!previewRows.length"><td class="documents-preview-empty-cell" :colspan="previewColumnCount + 1">Esta hoja no tiene filas para mostrar.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </template>
+          </div>
+        </template>
+
+        <template v-else>
+          <p v-if="previewMediaLoading" class="documents-preview-state" role="status">Cargando vista previa...</p>
+          <div v-else-if="previewMediaError" class="documents-preview-error" role="alert">
+            <p>{{ previewMediaError }}</p>
+            <button type="button" class="documents-download-button" @click="retryPreviewMedia">Reintentar</button>
+          </div>
+          <iframe
+            v-else-if="previewMediaUrl && currentPreviewKind === 'pdf'"
+            class="documents-preview-frame"
+            :src="previewMediaUrl"
+            :title="`Vista previa de ${previewDocument.original_name}`"
+          ></iframe>
+          <div v-else-if="previewMediaUrl" class="documents-preview-image-wrapper">
+            <img class="documents-preview-image" :src="previewMediaUrl" :alt="previewDocument.name || previewDocument.original_name" />
+          </div>
+        </template>
       </div>
     </Dialog>
 
@@ -224,14 +245,14 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import BackLink from '../../components/BackLink.vue'
 import { Download, Eye, FileImage, FileSpreadsheet, FileText, FileType, FileUp, FolderOpen, Info, Search, Upload } from '@lucide/vue'
 import Dialog from 'primevue/dialog'
 import Select from 'primevue/select'
 import Tooltip from 'primevue/tooltip'
-import { downloadDocument, getDocumentSheet, getDocumentSheets, getDocuments, uploadDocument } from '../../services/document.service'
+import { downloadDocument, getDocumentBlob, getDocumentSheet, getDocumentSheets, getDocuments, uploadDocument } from '../../services/document.service'
 import { clearSession } from '../../services/session.service'
 import { activeCompany } from '../../stores/company.store'
 import { showSaved } from '../../stores/saveConfirmation.store'
@@ -261,6 +282,18 @@ const FILE_KINDS = {
 }
 const DEFAULT_FILE_KIND = { tone: 'other', icon: FileText }
 
+// Formatos con vista previa: los XLSX se detectan por extensión y el resto por tipo MIME
+const PREVIEW_MIME_KINDS = {
+  'application/pdf': 'pdf',
+  'image/jpeg': 'image',
+  'image/png': 'image'
+}
+const PREVIEW_SUBTITLES = {
+  sheet: 'Vista previa de Excel',
+  pdf: 'Vista previa de PDF',
+  image: 'Vista previa de imagen'
+}
+
 const router = useRouter()
 const fileInput = ref(null)
 const selectedFile = ref(null)
@@ -282,8 +315,14 @@ const previewLoadingSheets = ref(false)
 const previewLoadingRows = ref(false)
 const previewSheetsError = ref('')
 const previewSheetError = ref('')
+const previewMediaUrl = ref('')
+const previewMediaLoading = ref(false)
+const previewMediaError = ref('')
 const visiblePreviewRows = computed(() => previewRows.value.slice(0, PREVIEW_ROW_LIMIT))
 const previewColumnCount = computed(() => previewRows.value.reduce((count, row) => Math.max(count, row.length), 0))
+const currentPreviewKind = computed(() => (previewDocument.value ? previewKind(previewDocument.value) : null))
+const previewAppearance = computed(() => (previewDocument.value ? fileKind(previewDocument.value.mime_type) : DEFAULT_FILE_KIND))
+const previewSubtitle = computed(() => PREVIEW_SUBTITLES[currentPreviewKind.value] ?? '')
 const searchQuery = ref('')
 let documentLoadId = 0
 let previewRequestId = 0
@@ -299,7 +338,12 @@ watch(activeCompany, () => {
 }, { immediate: true })
 
 watch(previewVisible, (visible) => {
-  if (!visible) closeExcelPreview()
+  if (!visible) closePreview()
+})
+
+onBeforeUnmount(() => {
+  ++previewRequestId
+  revokePreviewMedia()
 })
 
 async function loadDocuments() {
@@ -420,7 +464,13 @@ function isExcelDocument(document) {
   return document.original_name.toLowerCase().endsWith('.xlsx')
 }
 
-function openExcelPreview(document) {
+// Devuelve 'sheet', 'pdf' o 'image' si el documento admite vista previa; null en caso contrario
+function previewKind(document) {
+  if (isExcelDocument(document)) return 'sheet'
+  return PREVIEW_MIME_KINDS[document.mime_type] ?? null
+}
+
+function openPreview(document) {
   const requestId = ++previewRequestId
   previewVisible.value = true
   previewDocument.value = document
@@ -430,7 +480,42 @@ function openExcelPreview(document) {
   previewSheetsError.value = ''
   previewSheetError.value = ''
   previewLoadingRows.value = false
-  loadPreviewSheets(document, requestId)
+  revokePreviewMedia()
+  previewMediaError.value = ''
+  previewMediaLoading.value = false
+
+  if (previewKind(document) === 'sheet') loadPreviewSheets(document, requestId)
+  else loadPreviewMedia(document, requestId)
+}
+
+async function loadPreviewMedia(document, requestId) {
+  revokePreviewMedia()
+  previewMediaError.value = ''
+  previewMediaLoading.value = true
+
+  try {
+    const blob = await getDocumentBlob(document.id, document.mime_type)
+    if (!isCurrentPreview(requestId, document.id)) return
+
+    previewMediaUrl.value = URL.createObjectURL(blob)
+  } catch (error) {
+    if (!isCurrentPreview(requestId, document.id)) return
+    if (handleUnauthorizedError(error)) return
+
+    previewMediaError.value = error instanceof Error ? error.message : 'No se pudo cargar la vista previa.'
+  } finally {
+    if (isCurrentPreview(requestId, document.id)) previewMediaLoading.value = false
+  }
+}
+
+function retryPreviewMedia() {
+  if (previewDocument.value) loadPreviewMedia(previewDocument.value, previewRequestId)
+}
+
+// Libera la URL del blob para no retener el archivo en memoria
+function revokePreviewMedia() {
+  if (previewMediaUrl.value) URL.revokeObjectURL(previewMediaUrl.value)
+  previewMediaUrl.value = ''
 }
 
 async function loadPreviewSheets(document, requestId) {
@@ -496,7 +581,7 @@ function isCurrentPreview(requestId, documentId) {
   return previewVisible.value && previewRequestId === requestId && previewDocument.value.id === documentId
 }
 
-function closeExcelPreview() {
+function closePreview() {
   ++previewRequestId
   ++previewSheetRequestId
   previewDocument.value = null
@@ -507,6 +592,9 @@ function closeExcelPreview() {
   previewLoadingRows.value = false
   previewSheetsError.value = ''
   previewSheetError.value = ''
+  revokePreviewMedia()
+  previewMediaLoading.value = false
+  previewMediaError.value = ''
 }
 
 function columnLabel(index) {

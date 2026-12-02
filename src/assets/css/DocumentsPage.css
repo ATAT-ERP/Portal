@@ -451,8 +451,8 @@
   height: 2.4rem;
   flex: 0 0 auto;
   border-radius: 0.65rem;
-  background: color-mix(in srgb, var(--color-success) 14%, var(--color-surface-raised));
-  color: var(--color-success);
+  background: color-mix(in srgb, var(--doc-tone, var(--color-text-secondary)) 14%, var(--color-surface-raised));
+  color: var(--doc-tone, var(--color-text-secondary));
 }
 
 .documents-preview-dialog-header > div {
@@ -658,6 +658,35 @@
   border-bottom: 0;
 }
 
+/* Vista previa de PDF e imágenes */
+.documents-preview-frame {
+  display: block;
+  width: 100%;
+  height: min(62vh, 640px);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-background);
+}
+
+.documents-preview-image-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-height: min(62vh, 640px);
+  padding: 0.75rem;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-background);
+}
+
+.documents-preview-image {
+  display: block;
+  max-width: 100%;
+  max-height: calc(min(62vh, 640px) - 1.5rem);
+  object-fit: contain;
+}
+
 /* Formulario de carga (dentro del diálogo) */
 .documents-form {
   display: flex;
@@ -777,6 +806,10 @@
     width: 3rem;
     min-width: 3rem;
     max-width: 3rem;
+  }
+
+  .documents-preview-frame {
+    height: 55vh;
   }
 }
 
