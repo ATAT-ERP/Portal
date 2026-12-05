@@ -6,10 +6,6 @@
         <h1>Asientos contables</h1>
         <p>Registrá operaciones manuales y consultá el historial de la compañía activa.</p>
       </div>
-      <div v-if="activeCompany" class="journal-actions">
-        <Button type="button" severity="secondary" outlined @click="setView(view === 'history' ? 'drafts' : 'history')">{{ view === 'history' ? 'Borradores' : 'Historial' }}</Button>
-        <Button v-if="view === 'history'" type="button" @click="openCreate"><Plus :size="16" aria-hidden="true" /> Nuevo asiento</Button>
-      </div>
     </header>
 
     <section class="journal-card" aria-labelledby="journal-title">
@@ -22,84 +18,117 @@
       </div>
 
       <template v-else>
-        <form v-if="view === 'history'" class="journal-filters" role="search" @submit.prevent="loadEntries">
-          <div class="journal-filter">
-            <label for="journal-status">Estado</label>
-            <Select v-model="filters.status" class="journal-input" input-id="journal-status" :options="statusOptions" option-label="label" option-value="value" placeholder="Todos" show-clear />
-          </div>
-          <div class="journal-filter">
-            <label for="journal-source">Origen</label>
-            <Select v-model="filters.source_type" class="journal-input" input-id="journal-source" :options="journalEntrySources" option-label="label" option-value="value" placeholder="Todos" show-clear />
-          </div>
-          <div class="journal-filter">
-            <label for="journal-from">Desde</label>
-            <InputText id="journal-from" v-model="filters.accounting_date_from" class="journal-input" type="date" />
-          </div>
-          <div class="journal-filter">
-            <label for="journal-to">Hasta</label>
-            <InputText id="journal-to" v-model="filters.accounting_date_to" class="journal-input" type="date" />
-          </div>
-          <div class="journal-filter-actions">
-            <Button type="submit" :loading="isLoading" :disabled="isLoading">
-              <Search :size="16" aria-hidden="true" /> Buscar
-            </Button>
-            <Button type="button" label="Limpiar" severity="secondary" outlined :disabled="isLoading" @click="clearFilters" />
-          </div>
-        </form>
-
-        <form v-else class="journal-filters" role="search" @submit.prevent="loadDrafts">
-          <Button type="submit" :loading="isLoadingDrafts" :disabled="isLoadingDrafts"><Search :size="16" aria-hidden="true" /> Actualizar borradores</Button>
-        </form>
-
-        <p class="journal-hint">{{ view === 'history' ? 'Se listan los asientos publicados y revertidos, en orden cronológico.' : 'Los borradores no afectan los reportes hasta que se publiquen.' }}</p>
-
-
-        <p v-if="view === 'history' && isLoading && entries.length === 0" class="journal-state" role="status">Cargando asientos...</p>
-        <div v-else-if="view === 'history' && listError" class="journal-message journal-message-error" role="alert">
-          {{ listError }}
-          <button type="button" class="journal-retry" @click="loadEntries">Reintentar</button>
+        <div class="journal-tabs" role="tablist" aria-label="Estado de asientos">
+          <button
+            v-for="tab in tabs"
+            :key="tab.value"
+            type="button"
+            role="tab"
+            :aria-selected="activeTab === tab.value"
+            :class="['journal-tab', `journal-tab-${tab.value}`, { 'is-active': activeTab === tab.value }]"
+            @click="activeTab = tab.value"
+          >
+            <component :is="tab.icon" :size="15" aria-hidden="true" />
+            <span>{{ tab.label }}</span>
+          </button>
         </div>
-        <DataTable v-else-if="view === 'history'" :value="entries" data-key="id" paginator :rows="10" :rows-per-page-options="[10, 25, 50]" scrollable>
-          <template #empty>
-            {{ hasActiveFilters ? 'No se encontraron asientos con esos filtros.' : 'Todavía no hay asientos publicados en esta compañía.' }}
-          </template>
-          <Column header="N°">
-            <template #body="{ data }"><span class="journal-number">{{ data.number }}</span></template>
-          </Column>
-          <Column header="Fecha contable">
-            <template #body="{ data }">{{ formatDate(data.accounting_date) }}</template>
-          </Column>
-          <Column header="Descripción">
-            <template #body="{ data }">
-              <span class="journal-description">{{ data.description }}</span>
-              <span v-if="relatedText(data)" class="journal-related">{{ relatedText(data) }}</span>
-            </template>
-          </Column>
-          <Column header="Origen">
-            <template #body="{ data }">{{ sourceLabels[data.source_type] }}</template>
-          </Column>
-          <Column header="Estado">
-            <template #body="{ data }"><Tag :severity="statusSeverity[data.status]" :value="statusLabels[data.status]" /></template>
-          </Column>
-          <Column header="Detalle">
-            <template #body="{ data }">
-              <Button type="button" size="small" severity="secondary" outlined @click="openEntry(data)">
-                <Eye :size="16" aria-hidden="true" /> Ver
+
+        <div class="journal-toolbar">
+          <form class="journal-filters" role="search" @submit.prevent="loadAll">
+            <div class="journal-filter journal-filter-source">
+              <label for="journal-source">Origen</label>
+              <Select v-model="filters.source_type" class="journal-input" input-id="journal-source" :options="journalEntrySources" option-label="label" option-value="value" placeholder="Todos" show-clear />
+            </div>
+            <div class="journal-filter journal-filter-date">
+              <label for="journal-from">Desde</label>
+              <InputText id="journal-from" v-model="filters.accounting_date_from" class="journal-input" type="date" />
+            </div>
+            <div class="journal-filter journal-filter-date">
+              <label for="journal-to">Hasta</label>
+              <InputText id="journal-to" v-model="filters.accounting_date_to" class="journal-input" type="date" />
+            </div>
+            <div class="journal-toolbar-actions">
+              <Button type="submit" class="journal-icon-btn journal-icon-btn-search" :loading="isLoading" :disabled="isLoading" aria-label="Buscar" title="Buscar">
+                <Search :size="17" aria-hidden="true" />
               </Button>
-            </template>
-          </Column>
-        </DataTable>
-        <p v-if="view === 'drafts' && isLoadingDrafts" class="journal-state" role="status">Cargando borradores...</p>
-        <div v-else-if="view === 'drafts' && draftsError" class="journal-message journal-message-error" role="alert">{{ draftsError }} <button type="button" class="journal-retry" @click="loadDrafts">Reintentar</button></div>
-        <DataTable v-else-if="view === 'drafts'" :value="drafts" data-key="id" scrollable>
-          <template #empty>No hay borradores en esta compañía.</template>
-          <Column field="number" header="N°" />
-          <Column header="Fecha contable"><template #body="{ data }">{{ formatDate(data.accounting_date) }}</template></Column>
-          <Column field="description" header="Descripción" />
-          <Column field="currency" header="Moneda" />
-          <Column header="Estado"><template #body="{ data }"><Tag severity="secondary" value="Borrador" /></template></Column>
-          <Column header="Detalle"><template #body="{ data }"><Button type="button" size="small" severity="secondary" outlined @click="openDraft(data)"><Eye :size="16" aria-hidden="true" /> Ver</Button></template></Column>
-        </DataTable>
+              <Button type="button" class="journal-icon-btn" severity="secondary" outlined :disabled="isLoading" aria-label="Limpiar filtros" title="Limpiar filtros" @click="clearFilters">
+                <Eraser :size="17" aria-hidden="true" />
+              </Button>
+              <Button type="button" class="journal-icon-btn" severity="secondary" outlined :disabled="isLoading" aria-label="Actualizar resultados" title="Actualizar resultados" @click="loadAll">
+                <RefreshCw :size="17" aria-hidden="true" />
+              </Button>
+              <span class="journal-toolbar-sep" aria-hidden="true"></span>
+              <Button type="button" class="journal-icon-btn journal-icon-btn-primary" aria-label="Nuevo asiento" title="Nuevo asiento" @click="openCreate">
+                <Plus :size="17" aria-hidden="true" />
+              </Button>
+              <Button type="button" class="journal-icon-btn" severity="secondary" outlined aria-label="Volver al dashboard" title="Volver al dashboard" @click="router.push('/home')">
+                <LayoutDashboard :size="17" aria-hidden="true" />
+              </Button>
+            </div>
+          </form>
+        </div>
+
+        <div class="journal-list-meta">
+          <p class="journal-hint">Se muestran los asientos de la compañía activa en orden cronológico.</p>
+          <span class="journal-count">{{ filteredEntries.length }} {{ filteredEntries.length === 1 ? 'resultado' : 'resultados' }}</span>
+        </div>
+
+        <p v-if="isLoading && displayedEntries.length === 0" class="journal-state" role="status">Cargando asientos...</p>
+        <div v-else-if="listError" class="journal-message journal-message-error" role="alert">
+          {{ listError }}
+          <button type="button" class="journal-retry" @click="loadAll">Reintentar</button>
+        </div>
+        <p v-else-if="displayedEntries.length === 0" class="journal-state">
+          {{ hasActiveFilters ? 'No se encontraron asientos con esos filtros.' : emptyMessage }}
+        </p>
+
+        <template v-else>
+          <div class="journal-entry-grid">
+            <article v-for="item in pagedEntries" :key="item._key" class="journal-entry-card">
+              <div class="journal-entry-top">
+                <div class="journal-entry-head">
+                  <p class="journal-entry-number">Asiento N.º {{ item.number }}</p>
+                  <p class="journal-entry-date">{{ formatDate(item.accounting_date) }}</p>
+                </div>
+                <span :class="['journal-status-pill', `journal-status-pill-${item.status.toLowerCase()}`]">
+                  <component :is="statusIcon[item.status]" :size="13" aria-hidden="true" />
+                  <span>{{ statusLabels[item.status] }}</span>
+                </span>
+              </div>
+
+              <p class="journal-entry-description">{{ item.description }}</p>
+              <p v-if="relatedText(item)" class="journal-related">{{ relatedText(item) }}</p>
+
+              <div class="journal-entry-meta">
+                <span class="journal-entry-meta-item">
+                  <span class="journal-entry-meta-label">Origen</span>
+                  <span class="journal-entry-meta-value">{{ sourceLabels[item.source_type] }}</span>
+                </span>
+                <span v-if="item.currency" class="journal-entry-meta-sep" aria-hidden="true"></span>
+                <span v-if="item.currency" class="journal-entry-meta-item">
+                  <span class="journal-entry-meta-label">Moneda</span>
+                  <span class="journal-entry-meta-value">{{ item.currency }}</span>
+                </span>
+              </div>
+
+              <div class="journal-entry-footer">
+                <span class="journal-entry-id">#{{ item.id }}</span>
+                <Button type="button" class="journal-icon-btn journal-icon-btn-view" severity="secondary" text aria-label="Ver detalle" title="Ver detalle" @click="openEntry(item)">
+                  <Eye :size="18" aria-hidden="true" />
+                </Button>
+              </div>
+            </article>
+          </div>
+
+          <Paginator
+            v-if="filteredEntries.length > pageRows"
+            v-model:first="pageFirst"
+            :rows="pageRows"
+            :total-records="filteredEntries.length"
+            :rows-per-page-options="[12, 24, 48]"
+            @page="onPage"
+          />
+        </template>
       </template>
     </section>
 
@@ -108,34 +137,41 @@
       <p v-else-if="detailError" class="journal-message journal-message-error" role="alert">{{ detailError }}</p>
 
       <div v-else-if="entry" class="journal-detail">
+        <div class="journal-detail-meta">
+          <div>
+            <p class="journal-detail-number">Asiento N.º {{ entry.number }}</p>
+            <p class="journal-detail-description">{{ entry.description }}</p>
+          </div>
+          <span :class="['journal-status-pill', `journal-status-pill-${entry.status.toLowerCase()}`]">
+            <component :is="statusIcon[entry.status]" :size="13" aria-hidden="true" />
+            <span>{{ statusLabels[entry.status] }}</span>
+          </span>
+        </div>
+
         <dl class="journal-detail-grid">
           <div><dt>Fecha contable</dt><dd>{{ formatDate(entry.accounting_date) }}</dd></div>
-          <div><dt>Estado</dt><dd><Tag :severity="statusSeverity[entry.status]" :value="statusLabels[entry.status]" /></dd></div>
-          <div>
-            <dt>Origen</dt>
-            <dd>{{ sourceLabels[entry.source_type] }}<template v-if="entry.source_id !== null"> · ID {{ entry.source_id }}</template></dd>
-          </div>
+          <div><dt>Origen</dt><dd>{{ sourceLabels[entry.source_type] }}<template v-if="entry.source_id !== null"> · ID {{ entry.source_id }}</template></dd></div>
           <div><dt>Moneda</dt><dd>{{ entry.currency }}</dd></div>
           <div><dt>Registrado</dt><dd>{{ formatDateTime(entry.created_at) }}</dd></div>
           <div v-if="relatedText(entry)"><dt>Relacionado</dt><dd>{{ relatedText(entry) }}</dd></div>
-          <div class="journal-detail-wide"><dt>Descripción</dt><dd>{{ entry.description }}</dd></div>
         </dl>
 
-        <DataTable :value="entry.lines" data-key="id" scrollable>
-          <template #empty>Este asiento no tiene movimientos.</template>
-          <Column header="Cuenta">
-            <template #body="{ data }"><span class="journal-account-code">{{ data.account_code }}</span> {{ data.account_name }}</template>
-          </Column>
-          <Column header="Concepto">
-            <template #body="{ data }">{{ data.description }}</template>
-          </Column>
-          <Column header="Debe" header-class="journal-amount-head" body-class="journal-amount">
-            <template #body="{ data }">{{ lineAmount(data.debit) }}</template>
-          </Column>
-          <Column header="Haber" header-class="journal-amount-head" body-class="journal-amount">
-            <template #body="{ data }">{{ lineAmount(data.credit) }}</template>
-          </Column>
-        </DataTable>
+        <h3 class="journal-detail-section-title">Movimientos contables</h3>
+        <div class="journal-lines">
+          <div class="journal-line-row journal-line-head">
+            <span>Cuenta</span>
+            <span>Concepto</span>
+            <span class="journal-line-amount">Debe</span>
+            <span class="journal-line-amount">Haber</span>
+          </div>
+          <div v-for="line in entry.lines" :key="line.id" class="journal-line-row">
+            <span class="journal-line-account"><span class="journal-account-code">{{ line.account_code }}</span> {{ line.account_name }}</span>
+            <span class="journal-line-concept">{{ line.description }}</span>
+            <span class="journal-line-amount" data-label="Debe">{{ lineAmount(line.debit) }}</span>
+            <span class="journal-line-amount" data-label="Haber">{{ lineAmount(line.credit) }}</span>
+          </div>
+          <p v-if="entry.lines.length === 0" class="journal-state" style="padding: 0.9rem;">Este asiento no tiene movimientos.</p>
+        </div>
 
         <dl class="journal-totals">
           <div><dt>Total Debe</dt><dd>{{ formatAmount(totals.debit) }}</dd></div>
@@ -201,14 +237,14 @@
 <script setup>
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Building2, Check, Eye, Plus, ScrollText, Search, Undo2 } from '@lucide/vue'
+import { Building2, Check, CircleCheck, CircleDashed, Eraser, Eye, FilePenLine, Layers, LayoutDashboard, Plus, RefreshCw, ScrollText, Search, Undo2 } from '@lucide/vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import DataTable from 'primevue/datatable'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
+import Paginator from 'primevue/paginator'
 import Select from 'primevue/select'
-import Tag from 'primevue/tag'
 import { journalEntrySources, journalEntryStatuses } from '../../constants/accounting.constants'
 import { createJournalEntry, getAccounts, getJournalEntries, getJournalEntry, getJournalEntryDraft, getJournalEntryDrafts, publishJournalEntry, reverseJournalEntry } from '../../services/accounting.service'
 import { clearSession } from '../../services/session.service'
@@ -218,19 +254,23 @@ import { showSaved } from '../../stores/saveConfirmation.store'
 
 const statusLabels = Object.fromEntries(journalEntryStatuses.map(option => [option.value, option.label]))
 const sourceLabels = Object.fromEntries(journalEntrySources.map(option => [option.value, option.label]))
-const statusSeverity = { DRAFT: 'secondary', POSTED: 'success', REVERSED: 'danger' }
-// La API no devuelve borradores (el filtro DRAFT siempre da vacío): no se ofrece como filtro.
-const statusOptions = journalEntryStatuses.filter(option => option.value !== 'DRAFT')
+const statusIcon = { DRAFT: FilePenLine, POSTED: CircleCheck, REVERSED: Undo2 }
+const tabs = [
+  { label: 'Todos', value: 'all', icon: Layers },
+  { label: 'Borradores', value: 'DRAFT', icon: FilePenLine },
+  { label: 'Publicados', value: 'POSTED', icon: CircleCheck },
+  { label: 'Revertidos', value: 'REVERSED', icon: Undo2 }
+]
 const amountFormat = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const emptyFilters = () => ({ status: null, source_type: null, accounting_date_from: '', accounting_date_to: '' })
+const emptyFilters = () => ({ source_type: null, accounting_date_from: '', accounting_date_to: '' })
 
 const router = useRouter()
 const filters = reactive(emptyFilters())
+const activeTab = ref('all')
 const entries = ref([])
 const drafts = ref([])
-const view = ref('history')
-const draftsError = ref('')
-const isLoadingDrafts = ref(false)
+const isLoading = ref(false)
+const listError = ref('')
 const createVisible = ref(false)
 const isLoadingAccounts = ref(false)
 const accountsError = ref('')
@@ -239,11 +279,6 @@ const isSavingDraft = ref(false)
 const draftError = ref('')
 const draftForm = reactive({ accounting_date: todayISO(), description: '', currency: 'ARS', lines: [] })
 const currencyOptions = [{ label: 'ARS', value: 'ARS' }]
-let draftRequest = 0
-let accountsRequest = 0
-const isLoading = ref(false)
-const listError = ref('')
-const hasActiveFilters = ref(false)
 const detailVisible = ref(false)
 const loadingDetail = ref(false)
 const detailError = ref('')
@@ -251,10 +286,14 @@ const entry = ref(null)
 const pendingAction = ref(null)
 const isActing = ref(false)
 const actionError = ref('')
+const pageFirst = ref(0)
+const pageRows = ref(12)
 let listRequest = 0
 let detailRequest = 0
+let accountsRequest = 0
 
-const detailHeader = computed(() => entry.value ? `Asiento N° ${entry.value.number}` : 'Detalle del asiento')
+const hasActiveFilters = computed(() => Object.values(filters).some(Boolean))
+const detailHeader = computed(() => (entry.value ? `Detalle del asiento` : 'Detalle del asiento'))
 
 const activeAccounts = computed(() => accounts.value.filter(account => account.is_active))
 const activeAccountOptions = computed(() => activeAccounts.value.map(account => ({ label: `${account.code} · ${account.name}`, value: account.id })))
@@ -272,25 +311,61 @@ const totals = computed(() => {
   return { debit: sum('debit'), credit: sum('credit') }
 })
 
+function matchesFilters(item) {
+  if (filters.source_type && item.source_type !== filters.source_type) return false
+  if (filters.accounting_date_from && item.accounting_date < filters.accounting_date_from) return false
+  if (filters.accounting_date_to && item.accounting_date > filters.accounting_date_to) return false
+  return true
+}
+
+const displayedEntries = computed(() => {
+  const normalizedDrafts = drafts.value.filter(matchesFilters).map(item => ({ ...item, status: 'DRAFT', _key: `draft-${item.id}` }))
+  const normalizedEntries = entries.value.map(item => ({ ...item, _key: `entry-${item.id}` }))
+  const merged = [...normalizedDrafts, ...normalizedEntries]
+  merged.sort((a, b) => {
+    const date = String(b.accounting_date).localeCompare(String(a.accounting_date))
+    if (date !== 0) return date
+    return Number(b.number) - Number(a.number)
+  })
+  return merged
+})
+
+const filteredEntries = computed(() => {
+  if (activeTab.value === 'all') return displayedEntries.value
+  return displayedEntries.value.filter(item => item.status === activeTab.value)
+})
+
+const pagedEntries = computed(() => filteredEntries.value.slice(pageFirst.value, pageFirst.value + pageRows.value))
+
+const emptyMessage = computed(() => {
+  if (activeTab.value === 'DRAFT') return 'No hay borradores en esta compañía.'
+  if (activeTab.value === 'POSTED') return 'No hay asientos publicados en esta compañía.'
+  if (activeTab.value === 'REVERSED') return 'No hay asientos revertidos en esta compañía.'
+  return 'Todavía no hay asientos en esta compañía.'
+})
+
+watch(activeTab, () => { pageFirst.value = 0 })
+watch(filters, () => { pageFirst.value = 0 }, { deep: true })
+
 watch(activeCompany, () => {
   listRequest++
   detailRequest++
-  draftRequest++
   accountsRequest++
   Object.assign(filters, emptyFilters())
+  activeTab.value = 'all'
   entries.value = []
   drafts.value = []
   accounts.value = []
   entry.value = null
   detailVisible.value = false
   pendingAction.value = null
-  view.value = 'history'
   createVisible.value = false
+  pageFirst.value = 0
   resetDraftForm()
-  if (activeCompany.value) loadEntries()
+  if (activeCompany.value) loadAll()
 }, { immediate: true })
 
-onBeforeUnmount(() => { listRequest++; detailRequest++; draftRequest++; accountsRequest++ })
+onBeforeUnmount(() => { listRequest++; detailRequest++; accountsRequest++ })
 
 /**
  * Gestiona una respuesta de sesión inválida.
@@ -387,7 +462,7 @@ async function saveDraft() {
     if (activeCompany.value?.id !== companyId) return
     showSaved('Borrador guardado correctamente.')
     createVisible.value = false
-    await loadDrafts()
+    await loadAll()
   } catch (error) {
     if (activeCompany.value?.id !== companyId) return
     if (handleUnauthorized(error)) return
@@ -415,99 +490,58 @@ function validationErrorText(errors) {
   return messages.length ? `Revisá los datos del asiento: ${messages.join(' ')}` : 'Revisá los datos del asiento y sus movimientos.'
 }
 
-function setView(next) {
-  view.value = next
-  if (next === 'drafts') loadDrafts()
-}
 /**
- * Consulta los borradores de la compañía activa y los guarda en el estado.
- * @version 1.0
+ * Consulta borradores y asientos publicados/revertidos de la compañía activa.
+ * Se hacen 2 pedidos en paralelo porque el backend expone borradores en un endpoint separado
+ * (getJournalEntries no incluye DRAFT). El cambio de pestaña filtra localmente sin nuevos pedidos.
+ * @version 2.0
  * @author Agustin
  */
-async function loadDrafts() {
-  if (!activeCompany.value) return
-  const request = ++draftRequest
-  const companyId = activeCompany.value.id
-  draftsError.value = ''
-  isLoadingDrafts.value = true
-  try {
-    const result = await getJournalEntryDrafts(companyId)
-    if (request === draftRequest && activeCompany.value?.id === companyId) drafts.value = result
-  } catch (error) {
-    if (request === draftRequest && !handleUnauthorized(error)) { drafts.value = []; draftsError.value = error.status === 403 ? 'No tenés permiso para consultar los borradores.' : 'No se pudieron cargar los borradores.' }
-  } finally {
-    if (request === draftRequest) isLoadingDrafts.value = false
-  }
-}
-
-/**
- * función para abrir un borrador y mostrar su detalle en el modal.
- * @version 1.0
- * @author Agustin
- * @param row 
- */
-async function openDraft(row) {
-  const request = ++detailRequest
-  const companyId = activeCompany.value.id
-  entry.value = null
-  detailError.value = ''
-  actionError.value = ''
-  pendingAction.value = null
-  detailVisible.value = true
-  loadingDetail.value = true
-  try {
-    const result = await getJournalEntryDraft(companyId, row.id)
-    if (request === detailRequest && activeCompany.value?.id === companyId) entry.value = result
-  } catch (error) {
-    if (request === detailRequest && !handleUnauthorized(error)) detailError.value = error.status === 404 ? 'El borrador ya no está disponible.' : 'No se pudo cargar el borrador.'
-  } finally {
-    if (request === detailRequest) loadingDetail.value = false
-  }
-}
-
-/**
- * Consulta los asientos de la compañía activa con los filtros ingresados.
- * @version 1.0
- * @author Thiago
- */
-async function loadEntries() {
+async function loadAll() {
+  if (!activeCompany.value) { entries.value = []; drafts.value = []; isLoading.value = false; return }
   const request = ++listRequest
+  const companyId = activeCompany.value.id
   listError.value = ''
-  if (!activeCompany.value) { entries.value = []; isLoading.value = false; return }
-  hasActiveFilters.value = Object.values(filters).some(Boolean)
   isLoading.value = true
   try {
-    const result = await getJournalEntries(activeCompany.value.id, filters)
-    if (request === listRequest) entries.value = result
+    const [entriesResult, draftsResult] = await Promise.all([
+      getJournalEntries(companyId, filters),
+      getJournalEntryDrafts(companyId)
+    ])
+    if (request !== listRequest || activeCompany.value?.id !== companyId) return
+    entries.value = entriesResult
+    drafts.value = draftsResult
   } catch (error) {
-    if (request === listRequest && !handleUnauthorized(error)) {
-      entries.value = []
-      if (error.status === 400) listError.value = 'Revisá las fechas ingresadas e intentá nuevamente.'
-      else if (error.status === 403) listError.value = 'No tenés permiso para consultar los asientos de esta compañía.'
-      else listError.value = 'No se pudieron cargar los asientos. Intentá nuevamente.'
-    }
+    if (request !== listRequest || activeCompany.value?.id !== companyId) return
+    if (handleUnauthorized(error)) return
+    entries.value = []
+    drafts.value = []
+    if (error.status === 400) listError.value = 'Revisá las fechas ingresadas e intentá nuevamente.'
+    else if (error.status === 403) listError.value = 'No tenés permiso para consultar los asientos de esta compañía.'
+    else listError.value = 'No se pudieron cargar los asientos. Intentá nuevamente.'
   } finally {
     if (request === listRequest) isLoading.value = false
   }
 }
 
-/**
- * Limpia los filtros y vuelve a consultar.
- * @version 1.0
- * @author Thiago
- */
 function clearFilters() {
   Object.assign(filters, emptyFilters())
-  loadEntries()
+  loadAll()
+}
+
+function onPage(event) {
+  pageFirst.value = event.first
+  pageRows.value = event.rows
 }
 
 /**
- * Consulta y muestra el detalle de un asiento.
- * @version 1.0
+ * Consulta y muestra el detalle de un asiento (publicado/revertido o borrador).
+ * @version 1.1
  * @author Thiago
  */
 async function openEntry(row) {
   const request = ++detailRequest
+  const companyId = activeCompany.value.id
   entry.value = null
   detailError.value = ''
   actionError.value = ''
@@ -515,8 +549,10 @@ async function openEntry(row) {
   detailVisible.value = true
   loadingDetail.value = true
   try {
-    const result = await getJournalEntry(activeCompany.value.id, row.id)
-    if (request === detailRequest) entry.value = result
+    const result = row.status === 'DRAFT'
+      ? await getJournalEntryDraft(companyId, row.id)
+      : await getJournalEntry(companyId, row.id)
+    if (request === detailRequest && activeCompany.value?.id === companyId) entry.value = { ...result, status: result.status || row.status }
   } catch (error) {
     if (request === detailRequest && !handleUnauthorized(error)) {
       if (error.status === 403) detailError.value = 'No tenés permiso para consultar los asientos de esta compañía.'
@@ -544,7 +580,7 @@ function closeDetail() {
 
 /**
  * Ejecuta la acción confirmada (publicar o revertir) sobre el asiento abierto.
- * @version 1.1
+ * @version 1.2
  * @author Thiago
  */
 async function runAction() {
@@ -561,12 +597,11 @@ async function runAction() {
     if (activeCompany.value?.id !== companyId) return
     showSaved(
       action === 'publish'
-        ? `Asiento N° ${result.number} publicado correctamente.`
-        : `Asiento N° ${target.number} revertido. Reversión N° ${result.number}.`
+        ? `Asiento N.º ${result.number} publicado correctamente.`
+        : `Asiento N.º ${target.number} revertido. Reversión N.º ${result.number}.`
     )
     detailVisible.value = false
-    await loadEntries()
-    if (action === 'publish') await loadDrafts()
+    await loadAll()
   } catch (error) {
     if (activeCompany.value?.id !== companyId) return
     if (handleUnauthorized(error)) return
@@ -596,9 +631,9 @@ function actionErrorMessage(error, action) {
  * @author Thiago
  */
 function relatedText(item) {
-  if (item.reversal_of !== null) return `Revierte el asiento ${entryLabel(item.reversal_of)}`
+  if (item.reversal_of !== null && item.reversal_of !== undefined) return `Revierte el asiento ${entryLabel(item.reversal_of)}`
   const reversal = entries.value.find(candidate => candidate.reversal_of === item.id)
-  return reversal ? `Revertido por el asiento N° ${reversal.number}` : ''
+  return reversal ? `Revertido por el asiento N.º ${reversal.number}` : ''
 }
 
 /**
@@ -607,8 +642,8 @@ function relatedText(item) {
  * @author Thiago
  */
 function entryLabel(id) {
-  const found = entries.value.find(candidate => candidate.id === id)
-  return found ? `N° ${found.number}` : `(ID ${id})`
+  const found = entries.value.find(candidate => candidate.id === id) || drafts.value.find(candidate => candidate.id === id)
+  return found ? `N.º ${found.number}` : `(ID ${id})`
 }
 
 /**
