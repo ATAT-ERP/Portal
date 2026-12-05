@@ -209,26 +209,127 @@
       </div>
     </Dialog>
 
-    <Dialog v-model:visible="createVisible" modal header="Nuevo asiento" :style="{ width: 'min(1000px, 96vw)' }" @hide="resetDraftForm">
-      <form class="journal-detail" @submit.prevent="saveDraft">
+    <Dialog v-model:visible="createVisible" modal header="Nuevo asiento" :style="{ width: 'min(980px, 96vw)' }" @hide="resetDraftForm">
+      <form class="journal-form" @submit.prevent="saveDraft">
         <div v-if="accountsError" class="journal-message journal-message-error" role="alert">{{ accountsError }} <button type="button" class="journal-retry" @click="loadAccounts">Reintentar</button></div>
         <p v-else-if="isLoadingAccounts" class="journal-state" role="status">Cargando cuentas...</p>
         <p v-else-if="activeAccounts.length === 0" class="journal-state">No hay cuentas activas para esta compañía. <RouterLink to="/accounting/chart-of-accounts" class="journal-link">Ir al plan de cuentas</RouterLink></p>
-        <div class="journal-form-grid">
-          <label>Fecha contable<InputText v-model="draftForm.accounting_date" class="journal-input" type="date" required :disabled="isSavingDraft" /></label>
-          <label>Moneda<Select v-model="draftForm.currency" class="journal-input" :options="currencyOptions" option-label="label" option-value="value" :disabled="isSavingDraft" /></label>
-          <label class="journal-form-wide">Descripción<InputText v-model="draftForm.description" class="journal-input" required :disabled="isSavingDraft" /></label>
-        </div>
-        <DataTable :value="draftForm.lines" data-key="rowId" scrollable>
-          <Column header="Cuenta"><template #body="{ data }"><Select v-model="data.account" class="journal-input" :options="activeAccountOptions" option-label="label" option-value="value" placeholder="Seleccioná cuenta" filter :disabled="isSavingDraft || isLoadingAccounts" /></template></Column>
-          <Column header="Concepto"><template #body="{ data }"><InputText v-model="data.description" class="journal-input" :disabled="isSavingDraft" /></template></Column>
-          <Column header="Debe"><template #body="{ data }"><InputText v-model="data.debit" class="journal-input" type="number" min="0" step="0.01" :disabled="isSavingDraft" /></template></Column>
-          <Column header="Haber"><template #body="{ data }"><InputText v-model="data.credit" class="journal-input" type="number" min="0" step="0.01" :disabled="isSavingDraft" /></template></Column>
-          <Column header=""><template #body="{ index }"><Button type="button" severity="secondary" text label="Quitar" :disabled="isSavingDraft || draftForm.lines.length <= 2" @click="draftForm.lines.splice(index, 1)" /></template></Column>
-        </DataTable>
-        <div class="journal-totals"><span>Debe {{ moneyText(draftTotals.debit) }}</span><span>Haber {{ moneyText(draftTotals.credit) }}</span><span :class="draftTotals.balanced ? 'journal-balanced' : 'journal-unbalanced'">Diferencia {{ moneyText(draftTotals.difference) }} · {{ draftTotals.balanced ? 'Balanceado' : 'Desbalanceado' }}</span></div>
+
+        <section class="journal-form-section">
+          <div class="journal-form-section-head">
+            <h3 class="journal-form-section-title">Información general</h3>
+            <p class="journal-form-section-hint">Datos principales del asiento.</p>
+          </div>
+          <div class="journal-form-grid">
+            <label class="journal-field journal-field-date">
+              <span class="journal-field-label">Fecha contable</span>
+              <InputText v-model="draftForm.accounting_date" class="journal-input" type="date" required :disabled="isSavingDraft" />
+            </label>
+            <label class="journal-field journal-field-currency">
+              <span class="journal-field-label">Moneda</span>
+              <Select v-model="draftForm.currency" class="journal-input" :options="currencyOptions" option-label="label" option-value="value" :disabled="isSavingDraft" />
+            </label>
+            <label class="journal-field journal-field-description">
+              <span class="journal-field-label">Descripción</span>
+              <InputText v-model="draftForm.description" class="journal-input" placeholder="Ej.: Cobro de factura a cliente" required :disabled="isSavingDraft" />
+            </label>
+          </div>
+        </section>
+
+        <section class="journal-form-section">
+          <div class="journal-form-section-head journal-form-section-head-row">
+            <div>
+              <h3 class="journal-form-section-title">Movimientos contables</h3>
+              <p class="journal-form-section-hint">Cargá las cuentas y los importes del asiento.</p>
+            </div>
+            <div class="journal-form-section-tools" aria-hidden="true">
+              <!-- Espacio reservado para futura importación desde Excel -->
+            </div>
+          </div>
+
+          <div class="journal-movements">
+            <article v-for="(line, index) in draftForm.lines" :key="line.rowId" class="journal-movement">
+              <div class="journal-movement-head">
+                <span class="journal-movement-id">Movimiento {{ String(index + 1).padStart(2, '0') }}</span>
+                <button
+                  type="button"
+                  class="journal-movement-remove"
+                  :disabled="isSavingDraft || draftForm.lines.length <= 2"
+                  aria-label="Quitar movimiento"
+                  title="Quitar movimiento"
+                  @click="draftForm.lines.splice(index, 1)"
+                >
+                  <Trash2 :size="15" aria-hidden="true" />
+                </button>
+              </div>
+              <div class="journal-movement-grid">
+                <label class="journal-field journal-movement-account">
+                  <span class="journal-field-label">Cuenta contable</span>
+                  <Select v-model="line.account" class="journal-input" :options="activeAccountOptions" option-label="label" option-value="value" placeholder="Seleccioná una cuenta" filter :disabled="isSavingDraft || isLoadingAccounts" />
+                </label>
+                <label class="journal-field journal-movement-amount">
+                  <span class="journal-field-label">Debe</span>
+                  <InputText v-model="line.debit" class="journal-input journal-input-amount" type="number" min="0" step="0.01" placeholder="0,00" inputmode="decimal" :disabled="isSavingDraft" />
+                </label>
+                <label class="journal-field journal-movement-amount">
+                  <span class="journal-field-label">Haber</span>
+                  <InputText v-model="line.credit" class="journal-input journal-input-amount" type="number" min="0" step="0.01" placeholder="0,00" inputmode="decimal" :disabled="isSavingDraft" />
+                </label>
+                <label class="journal-field journal-movement-concept">
+                  <span class="journal-field-label">Concepto <span class="journal-field-optional">(de este movimiento)</span></span>
+                  <InputText v-model="line.description" class="journal-input" placeholder="Detalle específico del movimiento" :disabled="isSavingDraft" />
+                </label>
+              </div>
+            </article>
+
+            <button type="button" class="journal-add-movement" :disabled="isSavingDraft" aria-label="Agregar movimiento" title="Agregar movimiento" @click="addLine">
+              <CirclePlus :size="17" aria-hidden="true" />
+              <span>Agregar movimiento</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="journal-form-section journal-form-summary">
+          <div class="journal-form-section-head">
+            <h3 class="journal-form-section-title">Resumen</h3>
+            <p class="journal-form-section-hint">Revisá el balance antes de guardar el borrador.</p>
+          </div>
+          <div class="journal-summary-grid">
+            <div class="journal-summary-item">
+              <span class="journal-summary-label">Total Debe</span>
+              <span class="journal-summary-value">{{ moneyText(draftTotals.debit) }}</span>
+            </div>
+            <div class="journal-summary-item">
+              <span class="journal-summary-label">Total Haber</span>
+              <span class="journal-summary-value">{{ moneyText(draftTotals.credit) }}</span>
+            </div>
+            <div class="journal-summary-item">
+              <span class="journal-summary-label">Diferencia</span>
+              <span class="journal-summary-value">{{ moneyText(draftTotals.difference) }}</span>
+            </div>
+            <div class="journal-summary-item journal-summary-status" :class="`journal-summary-status-${draftStatus.kind}`">
+              <span class="journal-summary-label">Estado</span>
+              <span class="journal-summary-value journal-summary-value-status">
+                <component :is="draftStatus.icon" :size="15" aria-hidden="true" />
+                <span>{{ draftStatus.label }}</span>
+              </span>
+            </div>
+          </div>
+          <p class="journal-summary-note">{{ draftStatus.note }}</p>
+        </section>
+
         <p v-if="draftError" class="journal-message journal-message-error" role="alert">{{ draftError }}</p>
-        <div class="journal-actions"><Button type="button" severity="secondary" outlined label="Agregar movimiento" :disabled="isSavingDraft" @click="addLine" /><Button type="button" severity="secondary" outlined label="Cancelar" :disabled="isSavingDraft" @click="createVisible = false" /><Button type="submit" :loading="isSavingDraft" :disabled="isSavingDraft || isLoadingAccounts || activeAccounts.length === 0">{{ isSavingDraft ? 'Guardando...' : 'Guardar borrador' }}</Button></div>
+
+        <div class="journal-form-actions">
+          <Button type="button" severity="secondary" outlined :disabled="isSavingDraft" aria-label="Cancelar" title="Cancelar" @click="createVisible = false">
+            <X :size="16" aria-hidden="true" />
+            <span>Cancelar</span>
+          </Button>
+          <Button type="submit" class="journal-save-btn" :loading="isSavingDraft" :disabled="isSavingDraft || isLoadingAccounts || activeAccounts.length === 0" aria-label="Guardar borrador" title="Guardar borrador">
+            <Save :size="16" aria-hidden="true" />
+            <span>{{ isSavingDraft ? 'Guardando...' : 'Guardar borrador' }}</span>
+          </Button>
+        </div>
       </form>
     </Dialog>
   </div>
@@ -237,7 +338,7 @@
 <script setup>
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Building2, Check, CircleCheck, CircleDashed, Eraser, Eye, FilePenLine, Layers, LayoutDashboard, Plus, RefreshCw, ScrollText, Search, Undo2 } from '@lucide/vue'
+import { AlertCircle, Building2, Check, CircleCheck, CircleDashed, CirclePlus, Eraser, Eye, FilePenLine, Layers, LayoutDashboard, Plus, RefreshCw, Save, ScrollText, Search, Trash2, Undo2, X } from '@lucide/vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import DataTable from 'primevue/datatable'
@@ -302,6 +403,13 @@ const draftTotals = computed(() => {
   const debit = draftForm.lines.reduce((sum, line) => sum + cents(line.debit), 0n)
   const credit = draftForm.lines.reduce((sum, line) => sum + cents(line.credit), 0n)
   return { debit, credit, difference: debit >= credit ? debit - credit : credit - debit, balanced: debit === credit }
+})
+
+const draftStatus = computed(() => {
+  const hasAmount = draftForm.lines.some(line => cents(line.debit) > 0n || cents(line.credit) > 0n)
+  if (!hasAmount) return { kind: 'pending', label: 'Pendiente', note: 'Ingresá los importes para evaluar el balance del asiento.', icon: CircleDashed }
+  if (draftTotals.value.balanced) return { kind: 'balanced', label: 'Balanceado', note: 'El Debe y el Haber coinciden. Aún deben cumplirse las demás validaciones al guardar.', icon: CircleCheck }
+  return { kind: 'unbalanced', label: 'Desbalanceado', note: 'Existe una diferencia entre el Debe y el Haber.', icon: AlertCircle }
 })
 
 // Solo para mostrar: se suma en centavos enteros para evitar errores de decimales.
@@ -385,12 +493,16 @@ function todayISO() {
 }
 
 function cents(value) {
-  const match = String(value || '0').match(/^(\d+)(?:\.(\d{0,2}))?$/)
+  const text = String(value ?? '').trim()
+  if (text === '') return 0n
+  const match = text.match(/^(\d+)(?:\.(\d{0,2}))?$/)
   return match ? BigInt(match[1]) * 100n + BigInt((match[2] || '').padEnd(2, '0') || '0') : 0n
 }
 
 function validDecimal(value) {
-  return /^\d+(?:\.\d{1,2})?$/.test(String(value))
+  const text = String(value ?? '').trim()
+  if (text === '') return true
+  return /^\d+(?:\.\d{1,2})?$/.test(text)
 }
 
 function moneyText(value) {
@@ -399,7 +511,7 @@ function moneyText(value) {
 }
 
 function addLine() {
-  draftForm.lines.push({ rowId: crypto.randomUUID(), account: null, description: '', debit: '0.00', credit: '0.00' })
+  draftForm.lines.push({ rowId: crypto.randomUUID(), account: null, description: '', debit: '', credit: '' })
 }
 
 function resetDraftForm() {
@@ -473,7 +585,8 @@ async function saveDraft() {
 }
 
 function decimalText(value) {
-  const text = String(value || '0').trim()
+  const text = String(value ?? '').trim()
+  if (text === '') return '0.00'
   if (!/^\d+(?:\.\d{0,2})?$/.test(text)) return ''
   const [whole, fraction = ''] = text.split('.')
   return `${whole}.${fraction.padEnd(2, '0')}`
