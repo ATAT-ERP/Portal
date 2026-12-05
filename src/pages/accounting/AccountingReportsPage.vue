@@ -103,20 +103,32 @@
           </Column>
         </DataTable>
 
-        <DataTable v-else-if="reportType === 'trial-balance'" :value="rows" data-key="account" scrollable>
-          <template #empty>No hay cuentas con movimientos en el período seleccionado.</template>
-          <Column field="code" header="Código" />
-          <Column field="name" header="Cuenta" />
-          <Column header="Debe" header-class="reports-amount-header">
-            <template #body="{ data }"><span class="reports-amount">{{ data.total_debit }}</span></template>
-          </Column>
-          <Column header="Haber" header-class="reports-amount-header">
-            <template #body="{ data }"><span class="reports-amount">{{ data.total_credit }}</span></template>
-          </Column>
-          <Column header="Saldo" header-class="reports-amount-header">
-            <template #body="{ data }"><span class="reports-amount">{{ data.balance }}</span></template>
-          </Column>
-        </DataTable>
+        <div v-else-if="reportType === 'trial-balance'" class="reports-trial">
+          <p v-if="rows.length === 0" class="reports-state">No hay cuentas con movimientos en el período seleccionado.</p>
+          <div v-else class="reports-trial-scroll">
+            <table class="reports-trial-table">
+              <thead>
+                <tr>
+                  <th class="reports-trial-th reports-trial-th-account">Cuenta</th>
+                  <th class="reports-trial-th reports-trial-th-amount">Debe</th>
+                  <th class="reports-trial-th reports-trial-th-amount">Haber</th>
+                  <th class="reports-trial-th reports-trial-th-amount reports-trial-th-balance">Saldo</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in rows" :key="row.account" class="reports-trial-row">
+                  <td class="reports-trial-td reports-trial-account" data-label="Cuenta">
+                    <span class="reports-trial-name">{{ row.name }}</span>
+                    <span class="reports-trial-code">{{ row.code }}</span>
+                  </td>
+                  <td class="reports-trial-td reports-trial-amount" data-label="Debe">{{ row.total_debit }}</td>
+                  <td class="reports-trial-td reports-trial-amount" data-label="Haber">{{ row.total_credit }}</td>
+                  <td class="reports-trial-td reports-trial-amount reports-trial-balance" data-label="Saldo">{{ row.balance }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       </template>
     </section>
 
